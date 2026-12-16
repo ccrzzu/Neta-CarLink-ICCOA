@@ -14,6 +14,9 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -47,7 +50,12 @@ import java.util.Locale
 class IcocaProjectionActivity : AppCompatActivity() {
 
     private lateinit var bridge: IcocaBridge
-    private var textureView: TextureView? = null
+    private var renderer: View? = null
+    private val settings by lazy { Settings(this) }
+    private val preferences by lazy { getSharedPreferences(Settings.PREFS_NAME, MODE_PRIVATE) }
+    private val modeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "view-mode") updateRenderer()
+    }
     private var activeSurface: Surface? = null
     private var savedSurfaceTexture: SurfaceTexture? = null
     private var lastTransformKey: String = ""
@@ -132,6 +140,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             updateClockAndDate()
+            // SurfaceView has no onSurfaceTextureUpdated callback.
+            if (renderer is SurfaceView) {
+                applyCoverTransform()
+                rootView?.let { scheduleSmartRenegotiate(it.width, it.height) }
+            }
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastAmbientSampleMs >= 2000L) {
                 sampleAmbientOnce(force = false)
@@ -330,79 +343,6 @@ class IcocaProjectionActivity : AppCompatActivity() {
         rootView?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             updateSplitLayout(v.width, v.height)
             scheduleSmartRenegotiate(v.width, v.height)
-        }
-
-        val view = findViewById<TextureView>(R.id.icoca_surface)
-        textureView = view
-        view.isClickable = true
-        view.isFocusable = false
-        view.setOnTouchListener { _, event ->
-            forwardTouch(event)
-            true
-        }
-
-        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                AppLog.i("ICCOA projection: surfaceTextureAvailable ${width}x$height")
-                val kept = savedSurfaceTexture
-                if (kept != null && kept != st) {
-                    try {
-                        view.setSurfaceTexture(kept)
-                        AppLog.i("ICCOA projection: restored kept SurfaceTexture seamlessly (zero pauseCast)")
-                        val surface = activeSurface ?: Surface(kept).also { activeSurface = it }
-                        bridge.setSurface(surface, width, height)
-                        return
-                    } catch (t: Throwable) {
-                        AppLog.w("ICCOA projection: restore kept SurfaceTexture failed, fallback to new: $t")
-                        try { kept.release() } catch (_: Throwable) {}
-                        savedSurfaceTexture = null
-                    }
-                }
-                savedSurfaceTexture = st
-                activeSurface?.release()
-                val surface = Surface(st)
-                activeSurface = surface
-                bridge.setSurface(surface, width, height)
-                applyCoverTransform()
-            }
-
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                AppLog.i("ICCOA projection: surfaceTextureSizeChanged ${width}x$height")
-                val surface = activeSurface ?: Surface(st).also { activeSurface = it }
-                bridge.setSurface(surface, width, height)
-                applyCoverTransform()
-            }
-
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                // Keep SurfaceTexture alive when occluded (e.g. reverse camera / 360 view / background)
-                // so we never call pauseCast() or break the active CarLink session; only release in onDestroy().
-                if (!isFinishing && !isDestroyed) {
-                    AppLog.i("ICCOA projection: surfaceTextureDestroyed while alive -> keeping SurfaceTexture to prevent disconnect")
-                    savedSurfaceTexture = st
-                    return false
-                }
-                AppLog.i("ICCOA projection: surfaceTextureDestroyed (finishing) -> releasing")
-                bridge.onSurfaceDestroyed()
-                activeSurface?.release()
-                activeSurface = null
-                savedSurfaceTexture = null
-                return true
-            }
-
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                if (hintView?.visibility == View.VISIBLE) {
-                    hintView?.visibility = View.GONE
-                }
-                applyCoverTransform()
-                rootView?.let { scheduleSmartRenegotiate(it.width, it.height) }
-                if (!ambientLocked && !sampleScheduled) {
-                    sampleScheduled = true
-                    view.postDelayed({
-                        sampleScheduled = false
-                        if (!ambientLocked) sampleAmbientOnce()
-                    }, 1500L)
-                }
-            }
         }
 
         findViewById<View>(R.id.icoca_disconnect).setOnClickListener {
@@ -623,8 +563,133 @@ class IcocaProjectionActivity : AppCompatActivity() {
             kotlin.math.abs(Color.blue(c1) - Color.blue(c2))
     }
 
+    private fun updateRenderer() {
+        val stage = projectionContainer ?: return
+        val direct = settings.viewMode == Settings.ViewMode.SURFACE
+        val old = renderer
+        if (old != null && (old is SurfaceView) == direct) return
+        if (old != null) {
+            renderer = null
+            bridge.onSurfaceDestroyed()
+            activeSurface?.release()
+            activeSurface = null
+            // A detached TextureView handed its texture to us. An attached one releases its own.
+            if (old is TextureView) {
+                old.surfaceTextureListener = null
+                if (old.surfaceTexture !== savedSurfaceTexture) savedSurfaceTexture?.release()
+                savedSurfaceTexture = null
+            }
+            stage.removeView(old)
+        }
+        lastTransformKey = ""
+        ambientLocked = false
+        val view = if (direct) SurfaceView(this) else TextureView(this)
+        renderer = view
+        view.isClickable = true
+        view.setOnTouchListener { _, event -> forwardTouch(event); true }
+        if (view is SurfaceView) {
+            view.holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) = Unit
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    if (renderer !== view || width <= 0 || height <= 0) return
+                    bridge.setSurface(holder.surface, width, height)
+                    applyCoverTransform()
+                }
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    if (renderer === view) bridge.onSurfaceDestroyed()
+                }
+            })
+        } else {
+            bindTexture(view as TextureView)
+        }
+        stage.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
+        AppLog.i("ICCOA renderer ${view.javaClass.simpleName}")
+    }
+
+    private fun bindTexture(view: TextureView) {
+        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                AppLog.i("ICCOA projection: surfaceTextureAvailable ${width}x$height")
+                val kept = savedSurfaceTexture
+                if (kept != null && kept != st) {
+                    try {
+                        view.setSurfaceTexture(kept)
+                        AppLog.i("ICCOA projection: restored kept SurfaceTexture seamlessly (zero pauseCast)")
+                        val surface = activeSurface ?: Surface(kept).also { activeSurface = it }
+                        bridge.setSurface(surface, width, height)
+                        return
+                    } catch (t: Throwable) {
+                        AppLog.w("ICCOA projection: restore kept SurfaceTexture failed, fallback to new: $t")
+                        try { kept.release() } catch (_: Throwable) {}
+                        savedSurfaceTexture = null
+                    }
+                }
+                savedSurfaceTexture = st
+                activeSurface?.release()
+                val surface = Surface(st)
+                activeSurface = surface
+                bridge.setSurface(surface, width, height)
+                applyCoverTransform()
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                AppLog.i("ICCOA projection: surfaceTextureSizeChanged ${width}x$height")
+                val surface = activeSurface ?: Surface(st).also { activeSurface = it }
+                bridge.setSurface(surface, width, height)
+                applyCoverTransform()
+            }
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                // Keep SurfaceTexture alive when occluded (e.g. reverse camera / 360 view / background)
+                // so we never call pauseCast() or break the active CarLink session; only release in onDestroy().
+                if (!isFinishing && !isDestroyed) {
+                    AppLog.i("ICCOA projection: surfaceTextureDestroyed while alive -> keeping SurfaceTexture to prevent disconnect")
+                    savedSurfaceTexture = st
+                    return false
+                }
+                AppLog.i("ICCOA projection: surfaceTextureDestroyed (finishing) -> releasing")
+                bridge.onSurfaceDestroyed()
+                activeSurface?.release()
+                activeSurface = null
+                savedSurfaceTexture = null
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                if (hintView?.visibility == View.VISIBLE) {
+                    hintView?.visibility = View.GONE
+                }
+                applyCoverTransform()
+                rootView?.let { scheduleSmartRenegotiate(it.width, it.height) }
+                if (!ambientLocked && !sampleScheduled) {
+                    sampleScheduled = true
+                    view.postDelayed({
+                        sampleScheduled = false
+                        if (!ambientLocked) sampleAmbientOnce()
+                    }, 1500L)
+                }
+            }
+        }
+    }
+
     private fun sampleAmbientOnce(force: Boolean = false) {
-        val tv = textureView ?: return
+        val current = renderer ?: return
+        if (current is SurfaceView) {
+            if (android.os.Build.VERSION.SDK_INT < 24 || !current.holder.surface.isValid) return
+            lastAmbientSampleMs = android.os.SystemClock.elapsedRealtime()
+            val frame = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888)
+            try {
+                PixelCopy.request(current, frame, { result ->
+                    if (result == PixelCopy.SUCCESS && renderer === current && isForeground)
+                        applyAmbientFrame(frame, force)
+                    else frame.recycle()
+                }, uiHandler)
+            } catch (_: IllegalArgumentException) {
+                frame.recycle()
+            }
+            return
+        }
+        val tv = current as TextureView
         if (!tv.isAvailable) return
         lastAmbientSampleMs = android.os.SystemClock.elapsedRealtime()
         val bmp: Bitmap = try {
@@ -633,6 +698,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
             null
         } ?: return
 
+        applyAmbientFrame(bmp, force)
+    }
+
+    private fun applyAmbientFrame(bmp: Bitmap, force: Boolean) {
         try {
             val topColor = averageRegion(bmp, 2, 0, 62, 2)
             val botColor = averageRegion(bmp, 2, 30, 62, 32)
@@ -772,7 +841,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
 
     private fun applyCoverTransform() {
-        val view = textureView ?: return
+        val view = renderer ?: return
         val viewW = view.width
         val viewH = view.height
         val targetW = bridge.videoWidth
@@ -802,6 +871,16 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val dx = (viewW - dispW) * 0.5f
         val dy = (viewH - dispH) * 0.5f
 
+        if (view is SurfaceView) {
+            // Android maps touch events back through the View scale automatically.
+            view.scaleX = scaleX
+            view.scaleY = scaleY
+            videoDisplayLeft = 0f
+            videoDisplayTop = 0f
+            videoDisplayW = viewW.toFloat()
+            videoDisplayH = viewH.toFloat()
+            return
+        }
         videoDisplayLeft = dx
         videoDisplayTop = dy
         videoDisplayW = dispW
@@ -810,11 +889,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val matrix = android.graphics.Matrix().apply {
             setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f)
         }
-        view.setTransform(matrix)
+        (view as TextureView).setTransform(matrix)
     }
 
     private fun forwardTouch(event: MotionEvent): Boolean {
-        val view = textureView ?: return false
+        val view = renderer ?: return false
         val viewW = view.width
         val viewH = view.height
         if (viewW <= 0 || viewH <= 0) return false
@@ -855,6 +934,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         isForeground = true
+        preferences.registerOnSharedPreferenceChangeListener(modeListener)
+        updateRenderer()
         if (!isNightReceiverRegistered) {
             androidx.core.content.ContextCompat.registerReceiver(
                 this,
@@ -869,6 +950,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        preferences.unregisterOnSharedPreferenceChangeListener(modeListener)
         isForeground = false
         if (isNightReceiverRegistered) {
             try { unregisterReceiver(nightModeReceiver) } catch (_: Throwable) {}
@@ -1055,6 +1137,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onDestroy() {
         pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
         pendingRenegotiateRunnable = null
+        renderer = null
         ambientDrawable.release()
         uiHandler.removeCallbacks(ticker)
         bridge.onSurfaceDestroyed()

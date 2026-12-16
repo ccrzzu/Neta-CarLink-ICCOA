@@ -4,6 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ProjectionRendererPolicyTest {
+    @Test fun iccoaPreservesBothSupportedModes() {
+        assertEquals(0, ProjectionRendererPolicy.forIccoa(0))
+        assertEquals(1, ProjectionRendererPolicy.forIccoa(1))
+    }
+
+    @Test fun iccoaFallsBackToTextureForLegacyGles() {
+        assertEquals(1, ProjectionRendererPolicy.forIccoa(2))
+        assertEquals(1, ProjectionRendererPolicy.forIccoa(-1))
+    }
+
     @Test fun `verified DiLink uses direct surface output on first install`() {
         assertEquals(0, ProjectionRendererPolicy.resolve(null, "DiLink5.1"))
     }

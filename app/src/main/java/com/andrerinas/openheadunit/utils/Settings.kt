@@ -305,8 +305,10 @@ class Settings(private val context: Context) {
     var viewMode: ViewMode
         get() {
             val stored = if (prefs.contains("view-mode")) prefs.getInt("view-mode", -1) else null
-            val value = com.andrerinas.openheadunit.view.ProjectionRendererPolicy.resolve(stored, Build.MODEL)
-            return ViewMode.fromInt(value) ?: ViewMode.TEXTURE
+            val effective = if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY)
+                com.andrerinas.openheadunit.view.ProjectionRendererPolicy.forIccoa(stored)
+            else com.andrerinas.openheadunit.view.ProjectionRendererPolicy.resolve(stored, Build.MODEL)
+            return ViewMode.fromInt(effective) ?: ViewMode.TEXTURE
         }
         set(viewMode) {
             prefs.edit().putInt("view-mode", viewMode.value).apply()

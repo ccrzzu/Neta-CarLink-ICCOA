@@ -1382,7 +1382,9 @@ class SettingsFragment : Fragment() {
                 else -> getString(R.string.surface_view)
             },
             onClick = { _ ->
-                val viewModes = arrayOf(getString(R.string.surface_view), getString(R.string.texture_view), getString(R.string.gles_view))
+                val viewModes = if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY)
+                    arrayOf(getString(R.string.surface_view), getString(R.string.texture_view))
+                else arrayOf(getString(R.string.surface_view), getString(R.string.texture_view), getString(R.string.gles_view))
                 val currentIdx = pendingViewMode!!.value
                 MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
                     .setTitle(R.string.change_view_mode)

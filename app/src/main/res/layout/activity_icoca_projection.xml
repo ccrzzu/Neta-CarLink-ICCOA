@@ -431,11 +431,7 @@
         android:layout_height="match_parent"
         android:background="#FF000000">
 
-        <TextureView
-            android:id="@+id/icoca_surface"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
+        <!-- The selected renderer is inserted below the overlays. -->
         <View
             android:id="@+id/seam_top"
             android:layout_width="match_parent"

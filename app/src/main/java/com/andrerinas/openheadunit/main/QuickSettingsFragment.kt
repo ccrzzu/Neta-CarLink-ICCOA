@@ -169,7 +169,11 @@ class QuickSettingsFragment : DialogFragment() {
         items.add(SettingItem.SettingEntry(
             stableId = "viewMode",
             nameResId = R.string.view_mode,
-            value = settings.viewMode.name,
+            value = when (settings.viewMode) {
+                Settings.ViewMode.SURFACE -> "SurfaceView"
+                Settings.ViewMode.TEXTURE -> "TextureView"
+                Settings.ViewMode.GLES -> "GLES20"
+            },
             onClick = { showViewModeDialog() }
         ))
 
@@ -379,7 +383,8 @@ class QuickSettingsFragment : DialogFragment() {
     }
 
     private fun showViewModeDialog() {
-        val viewModes = arrayOf("SurfaceView", "TextureView", "GLES20")
+        val viewModes = if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY)
+            arrayOf("SurfaceView", "TextureView") else arrayOf("SurfaceView", "TextureView", "GLES20")
         val values = arrayOf(Settings.ViewMode.SURFACE, Settings.ViewMode.TEXTURE, Settings.ViewMode.GLES)
         val currentIdx = values.indexOf(settings.viewMode).coerceAtLeast(0)
         MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)

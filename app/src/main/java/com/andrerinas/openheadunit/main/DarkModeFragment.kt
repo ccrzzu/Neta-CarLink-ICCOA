@@ -897,8 +897,8 @@ class DarkModeFragment : Fragment(), SensorEventListener {
             addSunriseReference(items, "aa")
         }
 
-        // AA Monochrome toggle — hidden when Night Mode is DAY
-        if (pendingNightMode != Settings.NightMode.DAY) {
+        // This Android Auto filter requires GLES.
+        if (!com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY && pendingNightMode != Settings.NightMode.DAY) {
             items.add(SettingItem.ToggleSettingEntry(
                 stableId = "aaMonochrome",
                 nameResId = R.string.aa_monochrome,
