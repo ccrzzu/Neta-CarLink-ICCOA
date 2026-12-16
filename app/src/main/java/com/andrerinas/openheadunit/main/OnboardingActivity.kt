@@ -652,7 +652,7 @@ class OnboardingActivity : BaseActivity() {
             // slightly-larger standard resolution is allowed, heavy downscaling is not — see panelCeiling).
             settings.resolutionId = SystemOptimizer.recommendedResolution(panel.widthPixels, panel.heightPixels).id
             settings.videoCodec = result.recommendedVideoCodec
-            settings.viewMode = result.recommendedViewMode
+            if (!com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY) settings.viewMode = result.recommendedViewMode
             settings.screenOrientation = result.suggestedOrientation
             // If we changed the renderer, confirm the picture on the first projection.
             if (settings.viewMode != previousViewMode) settings.pendingRendererConfirm = true

@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ProjectionRendererPolicyTest {
+    @Test fun iccoaDefaultsToSurface() {
+        assertEquals(0, ProjectionRendererPolicy.forIccoa(null))
+    }
     @Test fun iccoaPreservesBothSupportedModes() {
         assertEquals(0, ProjectionRendererPolicy.forIccoa(0))
         assertEquals(1, ProjectionRendererPolicy.forIccoa(1))
