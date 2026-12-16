@@ -1,3 +1,14 @@
+# Neta-CarLink-ICCOA
+基于miauto，开发支持哪吒L车机的carlink
+
+## 当前进度
+
+本项目基于 [NetaS-CarLink](https://github.com/hozchen/NetaS-CarLink) 和 [MiAuto](https://github.com/PiggyBackBayonet/MiAuto)。`v1.2.1-local` 保留哪吒 S 界面，使用本地布局计算，支持 USB 投屏和窗口尺寸变化处理。哪吒 L 实车兼容性待验证。
+
+使用 JDK 21 和 Android SDK，配置 `JAVA_HOME` 与 `ANDROID_HOME`。运行 `./gradlew :app:assembleGithubRelease` 可编译源码。完整投屏需自行提供获授权的 [ICCOA 运行库](app/libs/README.md)，放在 `app/libs/icar-sdk.dex`。使用本机 Android 调试证书和 Build Tools 35.0.0 运行 `./build-local-iccoa.sh`，生成的测试包位于 `app/build/outputs/local/`。
+
+## 上游哪吒 S 项目说明
+
 <div align="center">
 
 # 三星车联 · 哪吒 S 定制版 (Neta S CarLink)
