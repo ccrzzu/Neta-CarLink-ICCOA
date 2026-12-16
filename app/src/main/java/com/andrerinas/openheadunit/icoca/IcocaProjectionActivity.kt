@@ -350,7 +350,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
                         view.setSurfaceTexture(kept)
                         AppLog.i("ICCOA projection: restored kept SurfaceTexture seamlessly (zero pauseCast)")
                         val surface = activeSurface ?: Surface(kept).also { activeSurface = it }
-                        bridge.setSurface(surface)
+                        bridge.setSurface(surface, width, height)
                         return
                     } catch (t: Throwable) {
                         AppLog.w("ICCOA projection: restore kept SurfaceTexture failed, fallback to new: $t")
@@ -362,14 +362,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 activeSurface?.release()
                 val surface = Surface(st)
                 activeSurface = surface
-                bridge.setSurface(surface)
+                bridge.setSurface(surface, width, height)
                 applyCoverTransform()
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
                 AppLog.i("ICCOA projection: surfaceTextureSizeChanged ${width}x$height")
                 val surface = activeSurface ?: Surface(st).also { activeSurface = it }
-                bridge.setSurface(surface)
+                bridge.setSurface(surface, width, height)
                 applyCoverTransform()
             }
 

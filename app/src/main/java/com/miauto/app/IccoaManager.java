@@ -95,6 +95,8 @@ public class IccoaManager {
 
     private UCarAdapter adapter = null;
     private Surface surface = null;
+    // Keep measured dimensions across reconnects while the TextureView survives.
+    private int surfaceWidth, surfaceHeight;
 
     /** 已经交给 SDK 的那块 Surface。与 {@link #surface} 不同即意味着「换了一块，必须重绑」。 */
     private Surface castSurface = null;
@@ -264,11 +266,14 @@ public class IccoaManager {
      * true 直接返回，SDK 继续往已废弃的队列里解码 —— 报 {@code BufferQueue has been
      * abandoned / -19}，画面永久黑掉而声音还在。
      */
-    public void setSurface(Surface s) {
-        if (s != null && s == castSurface && castStarted) {
-            // 同一个 Surface 的重复回调（surfaceChanged 常见）：无需重绑。
-            return;
+    public void setSurface(Surface s, int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        if (s == castSurface && castStarted) {
+            if (width == surfaceWidth && height == surfaceHeight) return;
+            log("Surface resize " + surfaceWidth + "x" + surfaceHeight + " -> " + width + "x" + height);
         }
+        surfaceWidth = width;
+        surfaceHeight = height;
         if (castStarted) {
             log("Surface 变更 → 先 pauseCast()，再绑定新 Surface");
             pauseCastQuietly();
@@ -283,7 +288,7 @@ public class IccoaManager {
     /**
      * Surface 被销毁（Activity 的 {@code surfaceDestroyed}）。
      *
-     * <p>不主动停手的后果见 {@link #setSurface(Surface)}：SDK 会对废弃的 BufferQueue 解码并
+     * <p>不主动停手的后果见 {@link #setSurface(Surface, int, int)}：SDK 会对废弃的 BufferQueue 解码并
      * 报致命 -19，之后同一会话再也恢复不了画面。
      */
     public void onSurfaceDestroyed() {

@@ -140,7 +140,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
      * Hands the projection [surface] to the SDK. [IccoaManager] decides whether this is a new
      * surface (re-bind, pausing the old one first) or a repeated callback for the same one.
      */
-    fun setSurface(surface: Surface) = manager.setSurface(surface)
+    fun setSurface(surface: Surface, width: Int, height: Int) = manager.setSurface(surface, width, height)
 
     /** Surface gone: let the SDK stop writing before the BufferQueue is recycled. */
     fun onSurfaceDestroyed() = manager.onSurfaceDestroyed()
