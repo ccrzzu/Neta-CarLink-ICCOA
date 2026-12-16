@@ -49,6 +49,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private lateinit var bridge: IcocaBridge
     private var textureView: TextureView? = null
     private var activeSurface: Surface? = null
+    private var savedSurfaceTexture: SurfaceTexture? = null
+    private var lastTransformKey: String = ""
+    private var videoDisplayLeft: Float = 0f
+    private var videoDisplayTop: Float = 0f
+    private var videoDisplayW: Float = 0f
+    private var videoDisplayH: Float = 0f
     private var topZone: View? = null
     private var bottomSpacer: View? = null
     private var seamTop: View? = null
@@ -118,6 +124,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
     }
     private var isNightReceiverRegistered: Boolean = false
+    private var pendingRenegotiateRunnable: Runnable? = null
+    private var pendingRenegotiateTarget: Pair<Int, Int>? = null
+    private var lastRequestedRenegotiateTarget: Pair<Int, Int>? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -320,6 +329,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
         rootView?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             updateSplitLayout(v.width, v.height)
+            scheduleSmartRenegotiate(v.width, v.height)
         }
 
         val view = findViewById<TextureView>(R.id.icoca_surface)
@@ -334,23 +344,48 @@ class IcocaProjectionActivity : AppCompatActivity() {
         view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                 AppLog.i("ICCOA projection: surfaceTextureAvailable ${width}x$height")
+                val kept = savedSurfaceTexture
+                if (kept != null && kept != st) {
+                    try {
+                        view.setSurfaceTexture(kept)
+                        AppLog.i("ICCOA projection: restored kept SurfaceTexture seamlessly (zero pauseCast)")
+                        val surface = activeSurface ?: Surface(kept).also { activeSurface = it }
+                        bridge.setSurface(surface)
+                        return
+                    } catch (t: Throwable) {
+                        AppLog.w("ICCOA projection: restore kept SurfaceTexture failed, fallback to new: $t")
+                        try { kept.release() } catch (_: Throwable) {}
+                        savedSurfaceTexture = null
+                    }
+                }
+                savedSurfaceTexture = st
                 activeSurface?.release()
                 val surface = Surface(st)
                 activeSurface = surface
                 bridge.setSurface(surface)
+                applyCoverTransform()
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
                 AppLog.i("ICCOA projection: surfaceTextureSizeChanged ${width}x$height")
                 val surface = activeSurface ?: Surface(st).also { activeSurface = it }
                 bridge.setSurface(surface)
+                applyCoverTransform()
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                AppLog.i("ICCOA projection: surfaceTextureDestroyed")
+                // Keep SurfaceTexture alive when occluded (e.g. reverse camera / 360 view / background)
+                // so we never call pauseCast() or break the active CarLink session; only release in onDestroy().
+                if (!isFinishing && !isDestroyed) {
+                    AppLog.i("ICCOA projection: surfaceTextureDestroyed while alive -> keeping SurfaceTexture to prevent disconnect")
+                    savedSurfaceTexture = st
+                    return false
+                }
+                AppLog.i("ICCOA projection: surfaceTextureDestroyed (finishing) -> releasing")
                 bridge.onSurfaceDestroyed()
                 activeSurface?.release()
                 activeSurface = null
+                savedSurfaceTexture = null
                 return true
             }
 
@@ -358,6 +393,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 if (hintView?.visibility == View.VISIBLE) {
                     hintView?.visibility = View.GONE
                 }
+                applyCoverTransform()
+                rootView?.let { scheduleSmartRenegotiate(it.width, it.height) }
                 if (!ambientLocked && !sampleScheduled) {
                     sampleScheduled = true
                     view.postDelayed({
@@ -661,9 +698,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
         val proj = projectionContainer ?: return
-        val topBarH = ((rootW * 300f) / 1568f).toInt().coerceIn(180, 340)
-        val showAmbient = rootH > (rootW / 2) + 64
-        val targetProjH = if (showAmbient) (((rootH - topBarH) / 16) * 16).coerceAtLeast(16) else rootH
+        val showAmbient = ProjectionLayout.showCards(rootW, rootH)
+        val targetProjH = ProjectionLayout.stageHeight(rootW, rootH)
         val vis = if (showAmbient) View.VISIBLE else View.GONE
         topZone?.visibility = vis
         bottomSpacer?.visibility = View.GONE
@@ -735,6 +771,48 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
 
+    private fun applyCoverTransform() {
+        val view = textureView ?: return
+        val viewW = view.width
+        val viewH = view.height
+        val targetW = bridge.videoWidth
+        val targetH = bridge.videoHeight
+        if (viewW <= 0 || viewH <= 0 || targetW <= 0 || targetH <= 0) return
+
+        val key = "${viewW}x${viewH}_${targetW}x${targetH}"
+        if (key == lastTransformKey) return
+        lastTransformKey = key
+
+        val viewRatio = viewW.toFloat() / viewH.toFloat()
+        val videoRatio = targetW.toFloat() / targetH.toFloat()
+        val scaleX: Float
+        val scaleY: Float
+        if (videoRatio > viewRatio) {
+            // Cover the stage while ICCOA negotiates its measured canvas ratio;
+            // this avoids large black bands above and below on the tall panel.
+            scaleX = videoRatio / viewRatio
+            scaleY = 1f
+        } else {
+            // Taller stream: cover the stage and crop the top/bottom edges.
+            scaleX = 1f
+            scaleY = viewRatio / videoRatio
+        }
+        val dispW = viewW * scaleX
+        val dispH = viewH * scaleY
+        val dx = (viewW - dispW) * 0.5f
+        val dy = (viewH - dispH) * 0.5f
+
+        videoDisplayLeft = dx
+        videoDisplayTop = dy
+        videoDisplayW = dispW
+        videoDisplayH = dispH
+
+        val matrix = android.graphics.Matrix().apply {
+            setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f)
+        }
+        view.setTransform(matrix)
+    }
+
     private fun forwardTouch(event: MotionEvent): Boolean {
         val view = textureView ?: return false
         val viewW = view.width
@@ -744,17 +822,23 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val targetH = bridge.videoHeight
         if (targetW <= 0 || targetH <= 0) return false
 
+        applyCoverTransform()
+        val dispW = if (videoDisplayW > 1f) videoDisplayW else viewW.toFloat()
+        val dispH = if (videoDisplayH > 1f) videoDisplayH else viewH.toFloat()
+        val dispL = videoDisplayLeft
+        val dispT = videoDisplayTop
+
         val count = event.pointerCount
         if (count <= 0) return false
         val ids = IntArray(count)
         val xs = IntArray(count)
         val ys = IntArray(count)
-        val sx = targetW.toFloat() / viewW
-        val sy = targetH.toFloat() / viewH
+        val sx = targetW.toFloat() / dispW
+        val sy = targetH.toFloat() / dispH
         for (i in 0 until count) {
             ids[i] = event.getPointerId(i)
-            xs[i] = (event.getX(i) * sx).toInt().coerceIn(0, targetW - 1)
-            ys[i] = (event.getY(i) * sy).toInt().coerceIn(0, targetH - 1)
+            xs[i] = ((event.getX(i) - dispL) * sx).toInt().coerceIn(0, targetW - 1)
+            ys[i] = ((event.getY(i) - dispT) * sy).toInt().coerceIn(0, targetH - 1)
         }
         val sent = bridge.sendTouch(event.action, ids, xs, ys)
         if (!sent && event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -946,6 +1030,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideTopStatusBar()
         ambientDrawable.startDrift()
         musicParticleWave?.startAnimation()
         envParticleWave?.startAnimation()
@@ -956,6 +1041,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        pendingRenegotiateRunnable = null
+        pendingRenegotiateTarget = null
+        lastRequestedRenegotiateTarget = null
         ambientDrawable.pauseDrift()
         musicParticleWave?.stopAnimation()
         envParticleWave?.stopAnimation()
@@ -964,11 +1053,77 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        pendingRenegotiateRunnable = null
         ambientDrawable.release()
         uiHandler.removeCallbacks(ticker)
+        bridge.onSurfaceDestroyed()
         activeSurface?.release()
         activeSurface = null
+        try { savedSurfaceTexture?.release() } catch (_: Throwable) {}
+        savedSurfaceTexture = null
         super.onDestroy()
+    }
+
+    private fun hideTopStatusBar() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.insetsController?.let { ic ->
+                ic.hide(android.view.WindowInsets.Type.statusBars())
+                ic.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_FULLSCREEN
+        }
+    }
+
+    private fun scheduleSmartRenegotiate(rootW: Int, rootH: Int) {
+        // Never tear down an active session while occluded/backgrounded (e.g. reverse camera)
+        if (!isForeground || isFinishing || isDestroyed) {
+            pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+            pendingRenegotiateRunnable = null
+            pendingRenegotiateTarget = null
+            return
+        }
+        val target = ProjectionLayout.videoSize(rootW, rootH) ?: return
+        val curW = bridge.videoWidth
+        val curH = bridge.videoHeight
+        if (curW <= 0 || curH <= 0) return
+
+        val curRatio = curW.toFloat() / curH.toFloat()
+        val targetRatio = target.first.toFloat() / target.second.toFloat()
+        val ratioDiff = kotlin.math.abs(curRatio - targetRatio) / curRatio.coerceAtLeast(0.1f)
+        val widthDiff = kotlin.math.abs(target.first - curW).toFloat() / curW.coerceAtLeast(1)
+        val heightDiff = kotlin.math.abs(target.second - curH).toFloat() / curH.coerceAtLeast(1)
+
+        // Renegotiate on framing or stage-size changes; ratio-only checks miss resolutions
+        // that change substantially while keeping the same portrait/split aspect ratio.
+        if (ratioDiff <= 0.08f && widthDiff <= 0.12f && heightDiff <= 0.12f) {
+            pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+            pendingRenegotiateRunnable = null
+            pendingRenegotiateTarget = null
+            lastRequestedRenegotiateTarget = null
+            return
+        }
+
+        // Surface updates happen every frame. Do not keep restarting the debounce
+        // timer or renegotiate the same target while the phone responds.
+        if (target == pendingRenegotiateTarget || target == lastRequestedRenegotiateTarget) return
+
+        pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        pendingRenegotiateTarget = target
+        val r = Runnable {
+            pendingRenegotiateRunnable = null
+            pendingRenegotiateTarget = null
+            if (isForeground && !isFinishing && !isDestroyed) {
+                AppLog.i("ICCOA: 窗口尺寸/比例变化 (${curW}x${curH} -> ${target.first}x${target.second})，触发平滑重协商")
+                lastRequestedRenegotiateTarget = target
+                bridge.setScreenSize(target.first, target.second)
+                bridge.start()
+            }
+        }
+        pendingRenegotiateRunnable = r
+        uiHandler.postDelayed(r, 2500L)
     }
 
     private fun applySystemUiMode() {

@@ -70,6 +70,10 @@ android {
         getByName("main") {
             assets.srcDirs("${project.layout.buildDirectory.get().asFile}/generated/assets/root")
         }
+        create("githubBeta") {
+            java.srcDirs("src/github/java")
+            res.srcDirs("src/github/res")
+        }
     }
 
     tasks.withType<com.android.build.gradle.tasks.MergeSourceSetFolders>().configureEach {
@@ -87,8 +91,8 @@ android {
         applicationId = "com.miauto.app"
         minSdk = 16
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 6
+        versionName = "1.2.1"
         setProperty("archivesBaseName", "${applicationId}_${versionName}")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled = true
@@ -122,6 +126,12 @@ android {
         create("github") {
             dimension = "distribution"
             // Default minSdk 16 from defaultConfig is used
+        }
+        create("githubBeta") {
+            dimension = "distribution"
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+            resValue("string", "app_name", "三星车联 Beta")
         }
     }
 
@@ -250,7 +260,7 @@ android {
 // ("ActivityNotFoundException: Shortcut could not be started"). Fail the build on drift.
 androidComponents {
     onVariants { variant ->
-        if (variant.buildType != "debug") return@onVariants
+        if (variant.buildType != "debug" || variant.flavorName == "githubBeta") return@onVariants
         val shortcuts = file("src/debug/res/xml/shortcuts.xml")
         if (!shortcuts.exists()) return@onVariants
         val expected = variant.applicationId.get()
@@ -284,6 +294,7 @@ dependencies {
 
     // Conscrypt (Flavor specific: 2.6.1 for Playstore 16KB alignment; 2.5.3 for Github minSdk 16)
     "playstoreImplementation"("org.conscrypt:conscrypt-android:2.6.1")
+    "githubBetaImplementation"("org.conscrypt:conscrypt-android:2.5.3")
     "githubImplementation"("org.conscrypt:conscrypt-android:2.5.3")
 
     implementation("com.google.protobuf:protobuf-java:3.25.1")
@@ -440,7 +451,7 @@ val injectIccoaDex = tasks.register("injectIccoaDex") {
             logger.lifecycle(">>> [${apk.name}] 已附加 $newName (${sdkDex.length()} B)")
 
             // --- 2. zipalign ---
-            exec { commandLine(iccoaZipalign.absolutePath, "-p", "-f", "4", tmpInjected.absolutePath, tmpAligned.absolutePath) }
+            exec { commandLine(iccoaZipalign.absolutePath, "-P", "16", "-f", "4", tmpInjected.absolutePath, tmpAligned.absolutePath) }
 
             // --- 3. 重签（release 用发布密钥，其余沿用默认 debug keystore）---
             require(iccoaApksignerJar.exists()) { "找不到 apksigner.jar：$iccoaApksignerJar" }
@@ -476,9 +487,13 @@ val injectIccoaDex = tasks.register("injectIccoaDex") {
                     )
                 }
             }
+            if (signArgs == null) {
+                tmpAligned.copyTo(apk, overwrite = true)
+                logger.warn("ICCOA SDK included in unsigned APK: $apk")
+            }
             tmpInjected.delete()
             tmpAligned.delete()
-            logger.lifecycle(">>> MiAuto APK 已注入 ICCOA SDK 并重签：${apk.absolutePath}")
+            if (signArgs != null) logger.lifecycle(">>> MiAuto APK 已注入 ICCOA SDK 并重签：${apk.absolutePath}")
         }
     }
 }
@@ -488,7 +503,8 @@ afterEvaluate {
     tasks.matching {
         it.name in setOf(
             "assembleGithubDebug", "assemblePlaystoreDebug",
-            "assembleGithubRelease", "assemblePlaystoreRelease"
+            "assembleGithubRelease", "assemblePlaystoreRelease",
+            "assembleGithubBetaDebug", "assembleGithubBetaRelease"
         )
     }.configureEach { finalizedBy(injectIccoaDex) }
 }

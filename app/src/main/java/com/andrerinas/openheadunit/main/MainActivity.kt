@@ -41,7 +41,7 @@ import android.os.SystemClock
 import com.andrerinas.openheadunit.utils.SystemUI
 import com.bumptech.glide.Glide
 import com.miauto.app.DeviceDisplay
-import com.miauto.app.ScreenSizePolicy
+import com.andrerinas.openheadunit.icoca.ProjectionLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -261,7 +261,7 @@ class MainActivity : BaseActivity() {
      * afterwards, so it has to be the real panel size. A hardcoded 1920x720 makes the phone encode
      * for a canvas this screen does not have — stretched picture, and touch coordinates that land
      * in the wrong place. The ordering of the pair follows the user's screen-orientation setting;
-     * that decision lives in [ScreenSizePolicy].
+     * that decision lives in [ProjectionLayout].
      *
      * `attempt` exists because the window is not always measured on the first call. Reporting a
      * made-up size would be silently baked into the negotiation, so we wait and retry instead.
@@ -289,7 +289,7 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * The canvas to report to the SDK, ordered by the user's screen-orientation setting.
+     * The canvas to report to the SDK, using the physical panel orientation.
      *
      * @return null when the panel has not been measured yet. Callers must retry rather than
      *   substitute a default: a wrong canvas is baked into the negotiation and nothing corrects it
@@ -299,26 +299,7 @@ class MainActivity : BaseActivity() {
         val s = Settings(this)
         val keepBars = (s.fullscreenMode == Settings.FullscreenMode.NONE)
         val raw = DeviceDisplay.usableSizePx(this, keepBars)
-        val reported = ScreenSizePolicy.reported(
-            raw[0], raw[1], s.screenOrientation.value,
-        )
-        if (reported[0] <= 0 || reported[1] <= 0) return null
-        val w = reported[0]
-        val h = reported[1]
-        // Fixed compact top bar (~300px at 1568px width); all remaining height goes to projection (16px-aligned).
-        // Cap total negotiated pixels to ~1.4M (same load as 1568x896) so fullscreen portrait stays smooth at 60fps.
-        val topBarH = ((w * 300f) / 1568f).toInt().coerceIn(180, 340)
-        val rawProjH = if (h > (w / 2) + 64) (((h - topBarH) / 16) * 16).coerceAtLeast(16) else h
-        val rawProjW = ((w / 16) * 16).coerceAtLeast(16)
-        val maxPixels = 1_450_000.0
-        val curPixels = rawProjW.toDouble() * rawProjH.toDouble()
-        if (curPixels > maxPixels) {
-            val scale = kotlin.math.sqrt(1_400_000.0 / curPixels)
-            val scaledW = (((rawProjW * scale).toInt() / 16) * 16).coerceAtLeast(16)
-            val scaledH = (((rawProjH * scale).toInt() / 16) * 16).coerceAtLeast(16)
-            return scaledW to scaledH
-        }
-        return rawProjW to rawProjH
+        return ProjectionLayout.videoSize(raw[0], raw[1])
     }
 
     /**
