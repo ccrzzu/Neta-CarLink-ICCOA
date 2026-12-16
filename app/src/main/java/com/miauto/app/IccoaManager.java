@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Surface;
+import com.ucar.vehiclesdk.IAppSurfaceStateListener;
 
 import com.share.connect.WifiOwnerConfig;
 import com.ucar.vehiclesdk.ICarConnectListener;
@@ -571,10 +572,15 @@ public class IccoaManager {
             return;
         }
         castRetry = 0;
-        boolean ok = adapter.startCast(s, videoW, videoH);
+        final String size = surfaceWidth + "x" + surfaceHeight;
+        boolean ok = adapter.startCast(s, videoW, videoH, new IAppSurfaceStateListener() {
+            @Override public void onSurfaceReady() {
+                log("SDK onSurfaceReady: 首帧已解码并送入 Surface " + size);
+            }
+        });
         castStarted = ok;
         castSurface = ok ? s : null;
-        log((ok ? "✓ " : "✗ ") + "startCast(" + videoW + "x" + videoH + ") = " + ok);
+        log((ok ? "✓ " : "✗ ") + "startCast(" + videoW + "x" + videoH + ") = " + ok + " surface=" + size);
         if (ok) {
             main.post(listener::onCastStarted);
         }
