@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="da_brand">三星车联</string>
+    <string name="da_brand">MiAuto</string>
     <string name="da_tagline">MIAUTOCAR · في سيارتك</string>
     <string name="da_headline">هاتفك على شاشة سيارتك.</string>
     <string name="da_description">اعرض شاشة هاتفك على هذه الشاشة أو على العدّاد / HUD.\nافتح Xiaomi CarWith أو OPPO Car+ أو vivo Jovi InCar على هاتفك واختر هذه السيارة للبدء.</string>

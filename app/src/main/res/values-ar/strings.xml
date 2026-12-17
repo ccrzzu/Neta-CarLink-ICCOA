@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">三星车联</string>
+    <string name="app_name">MiAuto</string>
     <string name="menu">القائمة</string>
     <string name="settings">الإعدادات</string>
 
@@ -12,7 +12,7 @@
     <string name="video">Android Auto</string>
     <string name="self_mode">الوضع الذاتي</string>
     <string name="to_android_auto">إلى Android Auto</string>
-    <string name="title">三星车联</string>
+    <string name="title">MiAuto</string>
     <string name="remove">إزالة</string>
     <string name="usb">USB</string>
     <string name="wifi">واي فاي</string>

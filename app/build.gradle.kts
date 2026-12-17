@@ -131,7 +131,7 @@ android {
             dimension = "distribution"
             applicationIdSuffix = ".beta"
             versionNameSuffix = "-beta"
-            resValue("string", "app_name", "三星车联 Beta")
+            resValue("string", "app_name", "MiAuto Beta")
         }
     }
 

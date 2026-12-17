@@ -154,7 +154,7 @@ HTML_PAGE = """<!doctype html>
     </div>
     <div class="placeholder" id="placeholder">
       <h2 id="phTitle">选择画布比例并点击「连接 / 重连」</h2>
-      <div id="phBody">切换顶部比例菜单会自动重新握手，实测三星车联在 4:3、近方屏、10:16 全竖屏下的真实排版与触控对齐</div>
+      <div id="phBody">切换顶部比例菜单会自动重新握手，实测MiAuto在 4:3、近方屏、10:16 全竖屏下的真实排版与触控对齐</div>
       <div class="pin-tag" id="pinInfo">车机 ID 加载中…</div>
     </div>
   </div>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="da_brand">三星车联</string>
+    <string name="da_brand">MiAuto</string>
     <string name="da_tagline">MiAutoCar · 車機端</string>
     <string name="da_headline">手機內容，盡在車機大屏。</string>
     <string name="da_description">把手機投屏到這塊車機螢幕或儀表板/HUD。\n在手機上開啟小米 CarWith、OPPO Car+ 車聯或 vivo Jovi InCar，選擇本車機即可開始。</string>
