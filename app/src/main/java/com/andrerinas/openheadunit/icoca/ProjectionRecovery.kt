@@ -56,6 +56,7 @@ internal class ProjectionRecovery(
 
     fun focusChanged(hasFocus: Boolean) {
         focused = hasFocus
+        if (active) manager.projectionState(if (hasFocus) "前台有焦点" else "前台失焦")
         log("focus=$hasFocus bound=$bound")
         if (!active || !online || !focused) return
         if (bound && surface?.isValid != true) surfaceLost()
@@ -161,6 +162,7 @@ internal class ProjectionRecovery(
 
     fun resume() {
         bridge.claimSurface(this)
+        manager.projectionState(if (focused) "前台有焦点" else "前台失焦")
         log("resume")
         awaitSurface()
         if (epoch != manager.sessionEpoch || !online) clearPreview()
@@ -172,6 +174,7 @@ internal class ProjectionRecovery(
     }
 
     fun pause() {
+        if (active) manager.projectionState("暂停")
         log("pause bound=$bound")
         stopWaiting()
         val current = view
@@ -266,6 +269,7 @@ internal class ProjectionRecovery(
 
     private fun startChecks(reason: String) {
         beganAt = SystemClock.uptimeMillis()
+        manager.noteAction(reason)
         log("checking reason=$reason")
         exhausted = false
         monitor = RecoveryPolicy.Monitor()
@@ -330,6 +334,7 @@ internal class ProjectionRecovery(
                         surfaceLost()
                         return@readFrame
                     }
+                    manager.noteVideoRetry()
                     manager.onSurfaceDestroyed()
                     manager.setSurface(output, width, height)
                     scheduleProbe()

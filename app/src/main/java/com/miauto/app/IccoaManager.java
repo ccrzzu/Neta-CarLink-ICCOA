@@ -156,7 +156,49 @@ public class IccoaManager {
         } catch (RuntimeException ex) { log("CPU keepalive unavailable: " + ex); }
     }
 
+    private final SessionStats stats = new SessionStats();
+    private int reportedRealDpi;
+    private String projection = "未打开";
+    private String lastAction = "无";
+    private volatile String audioFocus = "未知";
+    private volatile String playing = "未知";
+    private static long now() { return android.os.SystemClock.elapsedRealtime(); }
+
+    public int getReportedRealDpi() { return reportedRealDpi; }
+    public void projectionState(String value) { projection = value; }
+    public void noteVideoRetry() { stats.retry(); }
+    public void noteAction(String action) { lastAction = action; }
+
+    private String snapshot() {
+        return "投屏页=" + projection + " Surface=" + (surface != null && surface.isValid())
+                + " 视频输出=" + castStarted + " CPU锁=" + (sessionLock != null && sessionLock.isHeld())
+                + " USB拔出事件=" + unplugged + " 音乐播放=" + playing + " 焦点事件=" + audioFocus
+                + " 最近操作=" + lastAction;
+    }
+
+    public String sessionReport() {
+        return stats.report(now()) + (sessionActive ? "\n当前  " + snapshot() : "");
+    }
+
+    private final Runnable heartbeat = new Runnable() {
+        @Override public void run() {
+            if (!sessionActive) return;
+            log("ICCOA sample epoch=" + getSessionEpoch() + " " + snapshot());
+            main.postDelayed(this, 5000);
+        }
+    };
+
+    private void recordEnd(String reason, boolean abnormal) {
+        if (!sessionActive) return;
+        String detail = java.text.DateFormat.getTimeInstance().format(new java.util.Date()) + " " + reason;
+        stats.ended(now(), abnormal, detail, snapshot());
+        log("ICCOA end " + stats.report(now()));
+    }
+
     private void clearSession() {
+        main.removeCallbacks(heartbeat);
+        playing = audioFocus = "未知";
+        lastAction = "无";
         main.removeCallbacks(endTimeout);
         main.removeCallbacks(negotiationTimeout);
         main.removeCallbacks(renewLock);
@@ -326,8 +368,6 @@ public class IccoaManager {
      * <p>无效值一律不落库：把 0 或负数报给手机端，协商出来的就是一格像素的画布。
      * 宁可维持「未量到」让上层重试。
      */
-    private int reportedRealDpi;
-    public int getReportedRealDpi() { return reportedRealDpi; }
     private int availableWidth, availableHeight;
     private CastQuality quality;
 
@@ -636,6 +676,7 @@ public class IccoaManager {
     }
 
     public void stop() {
+        recordEnd("停止服务", false);
         guard.invalidate();
         clearSession();
         if (initTimeout != null) main.removeCallbacks(initTimeout);
@@ -659,6 +700,7 @@ public class IccoaManager {
 
     /** Explicit user exit. Resume only on refresh or a fresh physical attachment. */
     public void disconnectSession() {
+        recordEnd("车机主动断开", false);
         pauseDiscovery();
         clearSession();
         if (adapter != null) {
@@ -783,6 +825,9 @@ public class IccoaManager {
             case ST_WFD_STOPPED:
                 // SDK disconnects internally before notifying 5. Wait for reason in 1.
                 if (!guard.beginEnding(sessionActive)) return;
+                String beforeStop = "WFD_STOPPED(5) " + snapshot();
+                stats.stopping(beforeStop);
+                log(beforeStop);
                 castStarted = false;
                 castSurface = null;
                 ++castGeneration;
@@ -795,6 +840,8 @@ public class IccoaManager {
                 if (guard.ending) sessionEpoch.incrementAndGet();
                 guard.connected(id);
                 unplugged = false;
+                stats.connected(now());
+                if (!sessionActive) main.postDelayed(heartbeat, 5000);
                 sessionActive = true;
                 holdSession();
                 wirelessFailStreak = ReconnectBackoff.resetStreak();
@@ -807,6 +854,7 @@ public class IccoaManager {
             case ST_DISCONNECTED:
                 if (state == ST_FAILED && sessionActive) return;
                 boolean manual = state == ST_DISCONNECTED && parameter == LinkGuard.USER_DISCONNECT;
+                recordEnd(stateName(state) + " param=" + parameter, !manual && !unplugged);
                 if (manual) pauseDiscovery();
                 lastErrorCode = state == ST_FAILED ? parameter : -1;
                 if (state == ST_FAILED) wirelessFailStreak =
@@ -884,6 +932,7 @@ public class IccoaManager {
 
         @Override
         public void onMusicInfoReceived(String phoneId, UCarCommon.MusicInfo info) {
+            playing = info == null ? "未知" : String.valueOf(info.isPlaying());
             listener.onMusic(info);
         }
         @Override public void onCallInfoReceived(String phoneId, UCarCommon.CallInfo info) { }
@@ -891,6 +940,7 @@ public class IccoaManager {
         @Override public void onPOIReceived(String phoneId, UCarCommon.POIAddress poi) { }
         @Override
         public void onAudioFocusChanged(UCarCommon.AudioType type, int focus) {
+            audioFocus = type + "/" + focus;
             log("onAudioFocusChanged type=" + type + " focus=" + focus);
         }
 
