@@ -610,7 +610,10 @@ class Settings(private val context: Context) {
         set(value) { prefs.edit().putInt("wifi-connection-mode", value).apply() }
 
     var videoCodec: String
-        get() = prefs.getString("video-codec", "Auto")!!
+        get() = when (val codec = prefs.getString("video-codec", "H.264")) {
+            "H.264", "H.265", "Auto" -> codec!!
+            else -> "Auto"
+        }
         set(value) { prefs.edit().putString("video-codec", value).apply() }
 
     var fpsLimit: Int

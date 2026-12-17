@@ -14,7 +14,10 @@ data class CastQuality(val width: Int, val height: Int, val dpi: Int, val fps: I
             val tier = Settings.Resolution.fromId(settings.resolutionId) ?: Settings.Resolution.AUTO
             val base = select(width, height, tier.width, tier.height, settings.dpiPixelDensity,
                 context.resources.displayMetrics.densityDpi, settings.fpsLimit, ::supportsAvc, settings.showTopCards)
-            return base
+            val choice = settings.videoCodec
+            if (choice == "H.264") return base
+            val limits = DecoderLimits.read("video/hevc", base.width, base.height)
+            return base.copy(hevc = limits.allowsHevc(choice, base.fps))
         }
 
         internal fun select(w: Int, h: Int, maxW: Int, maxH: Int, density: Int, panelDpi: Int,

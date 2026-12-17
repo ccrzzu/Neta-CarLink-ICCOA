@@ -1087,7 +1087,7 @@ public class IccoaManager {
                 .setSupportP2P(ENABLE_WIRELESS)
                 .setSupportSoftAP(ENABLE_WIRELESS && SUPPORT_SOFT_AP)
                 .setSupportCamera(false)
-                .setSupportHevc(false)
+                .setSupportHevc(quality.getHevc())
                 .setSupportMic(true)
                 .setUseCustomAudioRecord(false)
                 .setSupportStereoRecord(false)

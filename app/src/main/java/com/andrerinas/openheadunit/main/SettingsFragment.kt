@@ -470,7 +470,7 @@ class SettingsFragment : Fragment() {
         }
         pendingShowNavigationNotifications?.let { settings.showNavigationNotifications = it }
         pendingSyncMediaSessionAaMetadata?.let { settings.syncMediaSessionWithAaMetadata = it }
-        val qualityChanged = pendingResolution != settings.resolutionId ||
+        val qualityChanged = pendingVideoCodec != settings.videoCodec || pendingResolution != settings.resolutionId ||
             pendingFpsLimit != settings.fpsLimit || pendingDpi != settings.dpiPixelDensity
         pendingResolution?.let { settings.resolutionId = it }
         pendingDpi?.let { settings.dpiPixelDensity = it }
@@ -1560,14 +1560,19 @@ class SettingsFragment : Fragment() {
         items.add(SettingItem.SettingEntry(
             stableId = "videoCodec",
             nameResId = R.string.video_codec,
-            value = pendingVideoCodec!!,
+            value = when (pendingVideoCodec) {
+                "H.265" -> "H.265 优先"
+                "Auto" -> getString(R.string.auto)
+                else -> "H.264"
+            },
             searchKeywords = "Auto H.264 H.265",
             onClick = { _ ->
-                val codecs = arrayOf(getString(R.string.auto), "H.264", "H.265")
+                val codecs = arrayOf("H.264", "H.265", "Auto")
+                val labels = arrayOf("H.264（默认）", "H.265 优先", getString(R.string.auto))
                 val currentCodecIndex = codecs.indexOf(pendingVideoCodec)
                 MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
                     .setTitle(R.string.video_codec)
-                    .setSingleChoiceItems(codecs, currentCodecIndex) { dialog, which ->
+                    .setSingleChoiceItems(labels, currentCodecIndex) { dialog, which ->
                         pendingVideoCodec = codecs[which]
                         checkChanges()
                         dialog.dismiss()
