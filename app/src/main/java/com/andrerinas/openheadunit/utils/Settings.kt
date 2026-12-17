@@ -419,7 +419,7 @@ class Settings(private val context: Context) {
                 prefs.edit().putInt("fullscreen-mode", migrated.value).apply()
                 return migrated
             }
-            val value = prefs.getInt("fullscreen-mode", FullscreenMode.NONE.value)
+            val value = prefs.getInt("fullscreen-mode", FullscreenMode.IMMERSIVE.value)
             return FullscreenMode.fromInt(value) ?: FullscreenMode.NONE
         }
         set(value) { prefs.edit().putInt("fullscreen-mode", value.value).apply() }
