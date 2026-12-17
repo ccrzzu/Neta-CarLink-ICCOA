@@ -470,6 +470,8 @@ class SettingsFragment : Fragment() {
         }
         pendingShowNavigationNotifications?.let { settings.showNavigationNotifications = it }
         pendingSyncMediaSessionAaMetadata?.let { settings.syncMediaSessionWithAaMetadata = it }
+        val qualityChanged = pendingResolution != settings.resolutionId ||
+            pendingFpsLimit != settings.fpsLimit || pendingDpi != settings.dpiPixelDensity
         pendingResolution?.let { settings.resolutionId = it }
         pendingDpi?.let { settings.dpiPixelDensity = it }
         pendingPixelAspectRatioE4?.let { settings.pixelAspectRatioE4 = it }
@@ -540,6 +542,7 @@ class SettingsFragment : Fragment() {
         pendingInsetBottom?.let { settings.insetBottom = it }
 
         settings.commit()
+        if (qualityChanged) App.provide(requireContext()).icocaBridge.manager.qualityChanged()
         AppLog.init(settings, requireContext().applicationContext)
 
         // View mode is only the local rendering backend, so apply it to a running projection
@@ -581,7 +584,7 @@ class SettingsFragment : Fragment() {
         updateSaveButtonState()
         updateSettingsList()
 
-        Toast.makeText(context, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, if (qualityChanged) R.string.iccoa_quality_saved else R.string.settings_saved, Toast.LENGTH_SHORT).show()
 
         if (languageChanged || hudMirroringChanged) {
             requireActivity().recreate()
@@ -654,10 +657,7 @@ class SettingsFragment : Fragment() {
         hasChanges = anyChange
 
         // Check for restart requirement
-        requiresRestart = pendingResolution != settings.resolutionId ||
-                          pendingVideoCodec != settings.videoCodec ||
-                          pendingFpsLimit != settings.fpsLimit ||
-                          pendingDpi != settings.dpiPixelDensity ||
+        requiresRestart =
                           pendingPixelAspectRatioE4 != settings.pixelAspectRatioE4 ||
             pendingStaticBSSID != settings.staticBSSID ||
                           pendingForceSoftware != settings.forceSoftwareDecoding ||

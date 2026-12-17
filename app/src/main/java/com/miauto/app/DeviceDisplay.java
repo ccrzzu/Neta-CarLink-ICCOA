@@ -96,17 +96,19 @@ public final class DeviceDisplay {
      * <p>由 {@code xdpi} / {@code ydpi} 取几何平均（两者在非正方像素的屏上并不相等），
      * 而不是直接拿 {@code densityDpi} —— 后者是系统挑的密度<b>桶</b>（320 / 480 …），
      * 与真实物理密度可以差很远。个别设备 {@code xdpi} 为 0（模拟器 / 异常 ROM），
-     * 那时才退回逻辑密度，并从此刻起两者口径一致，不会一边物理一边逻辑。
+     * 此时返回 NOT_READY，由 SDK 配置层回退到系统逻辑密度。
      *
      * @return &gt; 0 的物理 DPI；拿不到时返回 {@link #NOT_READY}
      */
     public static int physicalDpi(Context ctx) {
         DisplayMetrics dm = metrics(ctx);
         if (dm == null) return NOT_READY;
-        if (dm.xdpi > 0f && dm.ydpi > 0f) {
-            return Math.round((float) Math.sqrt(dm.xdpi * dm.ydpi));
-        }
-        return dm.densityDpi > 0 ? dm.densityDpi : NOT_READY;
+        return validatedPhysicalDpi(dm.xdpi, dm.ydpi);
+    }
+
+    static int validatedPhysicalDpi(float x, float y) {
+        if (!(x >= 120 && x <= 640 && y >= 120 && y <= 640)) return NOT_READY;
+        return Math.round((float) Math.sqrt(x * y));
     }
 
     // ------------------------------------------------------------------

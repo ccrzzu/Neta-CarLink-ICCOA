@@ -1027,6 +1027,7 @@
     <string name="cluster_map_trigger_always">常开</string>
     <string name="cluster_map_trigger_cruise">巡航和导航</string>
     <string name="cluster_map_trigger_navigation">仅导航</string>
+    <string name="iccoa_quality_saved">画质设置已保存，下次连接时生效。</string>
     <string name="show_top_cards">是否显示顶部卡片</string>
     <string name="show_top_cards_desc">空间足够时，在投屏画面上方显示音乐、天气和时间。</string>
 </resources>

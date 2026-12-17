@@ -1,5 +1,6 @@
 package com.miauto.app;
 
+import com.andrerinas.openheadunit.icoca.CastQuality;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -325,19 +326,41 @@ public class IccoaManager {
      * <p>无效值一律不落库：把 0 或负数报给手机端，协商出来的就是一格像素的画布。
      * 宁可维持「未量到」让上层重试。
      */
+    private int reportedRealDpi;
+    public int getReportedRealDpi() { return reportedRealDpi; }
+    private int availableWidth, availableHeight;
+    private CastQuality quality;
+
     public void setScreenSize(int w, int h) {
-        if (w <= 0 || h <= 0) {
-            log("! 忽略无效的屏幕尺寸 " + w + "x" + h + " —— 保留上一次有效值，等重试");
-            return;
+        if (isRunning() || sessionActive || castStarted || w < 16 || h < 16) return;
+        availableWidth = w;
+        availableHeight = h;
+        applyQuality(CastQuality.read(appCtx, w, h));
+    }
+
+    private void applyQuality(CastQuality next) {
+        quality = next;
+        screenW = videoW = next.getWidth();
+        screenH = videoH = next.getHeight();
+        log("ICCOA request " + next);
+    }
+
+    public CastQuality getQuality() { return quality; }
+
+    public void qualityChanged() {
+        if (sdkReady && !unplugged && guard.mayAdvertise(sessionActive || castStarted)) {
+            refreshQualityIfIdle();
         }
-        if (w != screenW || h != screenH) {
-            log("协商画布 " + w + "x" + h
-                    + (initCanvasW > 0 ? "（init 时 " + initCanvasW + "x" + initCanvasH + "）" : "（首次）"));
-        }
-        screenW = w;
-        screenH = h;
-        videoW = w;
-        videoH = h;
+    }
+
+    private boolean refreshQualityIfIdle() {
+        if (quality == null || !guard.mayAdvertise(sessionActive || castStarted)) return false;
+        CastQuality next = CastQuality.read(appCtx, availableWidth, availableHeight);
+        if (quality.equals(next)) return false;
+        deinitAdapter();
+        applyQuality(next);
+        start();
+        return true;
     }
 
     /** 投屏画面（= 手机端坐标系）的宽高。UIBC 回传的触控坐标必须落在这个空间里。 */
@@ -547,6 +570,7 @@ public class IccoaManager {
         }
         sdkReady = sdkInitialized = true;
         log("SDK initialized");
+        if (refreshQualityIfIdle()) return;
         if (!guard.paused && !sessionActive) safe("doAdvertise", this::doAdvertise);
         scheduleAutoRefresh();
     }
@@ -560,6 +584,7 @@ public class IccoaManager {
      */
     private void reAdvertise() {
         if (!guard.mayAdvertise(sessionActive || castStarted) || unplugged || adapter == null) return;
+        if (sdkReady && refreshQualityIfIdle()) return;
         android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
         if (pm != null && !pm.isInteractive()) {
             log("屏幕已熄灭，暂停重播（避免息屏期间持续 10003 重试）");
@@ -1032,10 +1057,12 @@ public class IccoaManager {
         }
         android.util.DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
         int densityDpi = dm.densityDpi;
-        int scaledDpi = (screenW > 0 && screenW < 1400) ? Math.round(320f * screenW / 1568f) : 320;
-        int dpi = clamp(scaledDpi, 160, 320);
-        int realDpi = clamp(densityDpi, 120, 640);
-        int fps = clamp(60, 15, 60);
+        int dpi = quality.getDpi();
+        int physical = DeviceDisplay.physicalDpi(appCtx);
+        int realDpi = physical > 0 ? physical : clamp(densityDpi, 120, 640);
+        reportedRealDpi = realDpi;
+        log("DPI logical=" + dpi + " physical=" + physical + " realDpi=" + realDpi);
+        int fps = quality.getFps();
         int sw = Math.max(1, screenW), sh = Math.max(1, screenH);
         int vw = Math.max(1, videoW), vh = Math.max(1, videoH);
 

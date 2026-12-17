@@ -264,6 +264,7 @@ class MainActivity : BaseActivity() {
      */
     private fun startIcocaLink(attempt: Int = 0) {
         val bridge = App.provide(this).icocaBridge
+        if (isFinishing || isDestroyed || bridge.isStarted) return
         val size = currentScreenSize()
         if (size == null) {
             // Already retrying, and this is a fresh call from onResume: one retry chain is enough.
@@ -295,7 +296,9 @@ class MainActivity : BaseActivity() {
         val s = Settings(this)
         val keepBars = (s.fullscreenMode == Settings.FullscreenMode.NONE)
         val raw = DeviceDisplay.usableSizePx(this, keepBars)
-        return ProjectionLayout.videoSize(raw[0], raw[1])
+        val width = raw[0] - s.insetLeft - s.insetRight
+        val height = raw[1] - s.insetTop - s.insetBottom
+        return if (width >= 16 && height >= 16) width to height else null
     }
 
     /**

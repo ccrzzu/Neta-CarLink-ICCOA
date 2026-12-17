@@ -114,7 +114,7 @@ class DpiSettingsFragment : Fragment() {
         val changed = currentValue() != initialValue
         saveButton?.isEnabled = changed
         // DPI only applies on the next Android Auto connection.
-        saveButton?.text = getString(if (changed) R.string.save_and_restart else R.string.save)
+        saveButton?.text = getString(R.string.save)
     }
 
     private fun saveSettings() {
@@ -124,11 +124,12 @@ class DpiSettingsFragment : Fragment() {
         val value = currentValue()
         settings.dpiPixelDensity = value
         settings.commit()
+        com.andrerinas.openheadunit.App.provide(requireContext()).icocaBridge.manager.qualityChanged()
         // Keep SettingsFragment's pending value in sync so it does not overwrite this on save.
         findNavController().previousBackStackEntry?.savedStateHandle?.set(KEY_DPI_RESULT, value)
         initialValue = value
         updateSaveButtonState()
-        Toast.makeText(requireContext(), R.string.settings_saved, Toast.LENGTH_SHORT).show()
+        Toast.makeText(requireContext(), R.string.iccoa_quality_saved, Toast.LENGTH_SHORT).show()
     }
 
     private fun handleBackPress() {
