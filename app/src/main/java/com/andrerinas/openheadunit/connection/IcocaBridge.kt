@@ -2,7 +2,6 @@ package com.andrerinas.openheadunit.connection
 
 import android.content.Context
 import android.os.Build
-import android.view.Surface
 import com.andrerinas.openheadunit.connection.IcocaLinkState.Phase
 import com.andrerinas.openheadunit.utils.AppLog
 import com.miauto.app.IccoaManager
@@ -134,14 +133,20 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     /** Native screen size handed to the SDK; drives the negotiated stream resolution. */
     fun setScreenSize(width: Int, height: Int) = manager.setScreenSize(width, height)
 
-    /**
-     * Hands the projection [surface] to the SDK. [IccoaManager] decides whether this is a new
-     * surface (re-bind, pausing the old one first) or a repeated callback for the same one.
-     */
-    fun setSurface(surface: Surface, width: Int, height: Int) = manager.setSurface(surface, width, height)
+    // Main thread only. An outgoing Activity can be destroyed after its replacement resumes.
+    private var surfaceOwner: Any? = null
 
-    /** Surface gone: let the SDK stop writing before the BufferQueue is recycled. */
-    fun onSurfaceDestroyed() = manager.onSurfaceDestroyed()
+    fun claimSurface(owner: Any) {
+        if (surfaceOwner != null && surfaceOwner !== owner) manager.onSurfaceDestroyed()
+        surfaceOwner = owner
+    }
+
+    fun ownsSurface(owner: Any) = surfaceOwner === owner
+
+    fun releaseSurface(owner: Any) {
+        if (!ownsSurface(owner)) return
+        surfaceOwner = null
+    }
 
     /**
      * Forwards one touch event to the phone over ICCOA's UIBC channel.
