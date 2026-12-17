@@ -35,6 +35,36 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
         }
         view.findViewById<View>(R.id.choose_diagnostic_location).setOnClickListener { chooseLocation() }
     }
+    @Suppress("DEPRECATION")
+    private suspend fun quality(): String {
+        val activity = requireActivity()
+        val bridge = com.andrerinas.openheadunit.App.provide(activity).icocaBridge
+        val refresh = DisplayDiagnostics.refresh(activity.windowManager.defaultDisplay)
+        val request = bridge.manager.quality
+        val panel = com.miauto.app.DeviceDisplay.realSizePx(activity)
+        val decoder = withContext(Dispatchers.Default) {
+            DisplayDiagnostics.decoder(request?.width ?: panel[0], request?.height ?: panel[1])
+        }
+        return bridge.qualityReport(refresh, decoder)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val label = requireView().findViewById<android.widget.TextView>(R.id.iccoa_quality)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val report = quality()
+            label.text = android.text.SpannableString(report).apply {
+                for (title in listOf("车机硬件", "投屏参数", "实际投屏", "连接诊断")) {
+                    val start = report.indexOf(title)
+                    if (start < 0) continue
+                    val end = start + title.length
+                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, 0)
+                    setSpan(android.text.style.RelativeSizeSpan(1.2f), start, end, 0)
+                }
+            }
+        }
+    }
+
     private fun fileName() = "DiAuto-report-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.txt"
     private fun chooseLocation() {
         runCatching { destination.launch(fileName()) }.onFailure {
@@ -50,9 +80,10 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
         button?.apply { isEnabled = false; text = getString(R.string.diagnostic_saving_report) }
         view?.findViewById<View>(R.id.choose_diagnostic_location)?.isEnabled = false
         lifecycleScope.launch {
+            val quality = quality()
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val report = DiagnosticReport.build(context)
+                    val report = quality + "\n\n" + DiagnosticReport.build(context)
                     if (destination != null) {
                         DiagnosticExportStore.write(context.contentResolver, destination, report)
                         destination

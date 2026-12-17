@@ -163,6 +163,45 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     fun setDayNightMode(isNight: Boolean): Boolean = manager.notifyDayNightMode(isNight)
 
     /** Video-display space the SDK expects touch coordinates in. */
+    var lastStage: String? = null
+
+    fun qualityReport(refresh: String, decoder: String): String {
+        val panel = com.miauto.app.DeviceDisplay.realSizePx(appContext)
+        val prefs = com.andrerinas.openheadunit.utils.Settings(appContext)
+        val tier = com.andrerinas.openheadunit.utils.Settings.Resolution.fromId(prefs.resolutionId)
+        return listOf(
+            "ICCOA · ${state.value.phase}",
+            "\n车机硬件",
+            "屏幕分辨率  " + if (panel.all { it > 0 }) "${panel[0]}×${panel[1]}" else "待测量",
+            "系统 DPI  ${appContext.resources.displayMetrics.densityDpi}",
+            "物理 DPI（系统上报）  ${com.miauto.app.DeviceDisplay.physicalDpi(appContext).takeIf { it > 0 } ?: "未知"}",
+            "SDK RealDPI  ${manager.reportedRealDpi.takeIf { it > 0 } ?: "待初始化"}",
+            refresh,
+            decoder,
+            "\n投屏参数",
+            "设置项  ${tier?.resName ?: "Auto"} · ${prefs.dpiPixelDensity.takeIf { it > 0 } ?: "自动"} DPI · ${prefs.fpsLimit} FPS",
+            "编码设置  ${when (prefs.videoCodec) {
+                "Auto" -> "自动"
+                "H.265" -> "H.265 优先"
+                else -> "H.264"
+            }}",
+            "SDK 允许 HEVC  ${when (manager.quality?.hevc) {
+                true -> "是"
+                false -> "否"
+                null -> "待初始化"
+            }}",
+            "SDK 请求  ${manager.quality ?: "待初始化"}",
+            "最近投屏区域  ${lastStage ?: "待测量"}",
+            "\n实际投屏",
+            "实际视频编码  暂无法读取",
+            "解码分辨率  暂无法读取",
+            "实时投屏帧率  暂无法读取",
+            "手机输出 DPI  暂无法读取",
+            "\n连接诊断",
+            manager.sessionReport()
+        ).joinToString("\n")
+    }
+
     val videoWidth: Int get() = manager.videoWidth
 
     val videoHeight: Int get() = manager.videoHeight

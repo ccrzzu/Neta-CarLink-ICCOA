@@ -875,6 +875,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
             scaleX = 1f
             scaleY = viewRatio / videoRatio
         }
+        val factor = maxOf(viewW.toDouble() / targetW, viewH.toDouble() / targetH)
+        bridge.lastStage = "${viewW}×${viewH}\n渲染模式  ${view.javaClass.simpleName}\n" +
+            String.format(Locale.US, "请求画面缩放 %.3f×", factor)
+        AppLog.i("ICCOA ${bridge.lastStage}")
         val dispW = viewW * scaleX
         val dispH = viewH * scaleY
         val dx = (viewW - dispW) * 0.5f
