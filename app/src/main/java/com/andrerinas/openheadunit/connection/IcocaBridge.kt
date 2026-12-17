@@ -89,11 +89,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             }
             return
         }
-        if (started) {
-            AppLog.i("ICCOA: start() ignored — already started; restarting advertise")
-            manager.start() // init-once inside; falls through to reAdvertise()
-            return
-        }
+        if (isStarted) return
         started = true
         AppLog.i("ICCOA: start()")
         updatePhase(Phase.Advertising)
@@ -109,13 +105,12 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
         _state.update { it.copy(phase = Phase.Idle, pinCode = null, errorCode = null) }
     }
 
-    val isStarted: Boolean get() = started
+    val isStarted: Boolean get() = started && manager.isRunning
 
-    /**
-     * Drops the current session but keeps the link alive and advertising, so the phone can come
-     * straight back without the user restarting the app. Backs the projection screen's disconnect
-     * affordance, which must not behave like a power-off.
-     */
+    fun usbAttached(id: Int) = manager.usbAttached(id)
+    fun usbDetached(id: Int) = manager.usbDetached(id)
+
+    /** Pause discovery until explicit refresh or USB reattachment. */
     fun disconnectSession() {
         AppLog.i("ICCOA: disconnectSession()")
         manager.disconnectSession()
@@ -129,8 +124,11 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
      */
     fun refreshPairing() {
         AppLog.i("ICCOA: refreshPairing()")
+        if (!isStarted) {
+            start()
+            return
+        }
         manager.refreshPairing()
-        _state.update { it.copy(pinCode = null) }
     }
 
     /** Native screen size handed to the SDK; drives the negotiated stream resolution. */

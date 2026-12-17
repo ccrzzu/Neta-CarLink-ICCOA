@@ -88,14 +88,10 @@ class UsbAttachedActivity : Activity() {
                     } catch (_: Exception) {}
                 }
             }
-            // Auto-connect patch: always trigger ICCOA link discovery & wake host when USB phone attaches
+            // MainActivity owns permission checks and the measured canvas, including cold USB starts.
             val bridge = App.provide(this).icocaBridge
-            if (bridge.state.value.phase != com.andrerinas.openheadunit.connection.IcocaLinkState.Phase.Connected) {
-                try {
-                    bridge.start()
-                } catch (_: Throwable) {}
-            }
-            if (!com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
+            if (device != null) bridge.usbAttached(device.deviceId)
+            if (!bridge.isStarted && !com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
                 try {
                     startActivity(Intent(this, MainActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

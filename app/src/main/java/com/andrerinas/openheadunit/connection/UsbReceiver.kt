@@ -28,9 +28,8 @@ class UsbReceiver(private val mListener: Listener)          // USB Broadcast Rec
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        AppLog.i("USB Intent: $intent")
-
         if (action == UsbManager.ACTION_USB_ACCESSORY_DETACHED) {
+            AppLog.i("USB event=$action")
             mListener.onUsbAccessoryDetach()
             return
         }
@@ -42,6 +41,7 @@ class UsbReceiver(private val mListener: Listener)          // USB Broadcast Rec
             intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
         } ?: return
 
+        AppLog.i("USB event=$action vid=${device.vendorId} pid=${device.productId}")
         when (action) {
             UsbManager.ACTION_USB_DEVICE_DETACHED -> // If detach...
                 mListener.onUsbDetach(device)

@@ -1,5 +1,6 @@
 package com.miauto.app;
 
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -95,12 +96,99 @@ public class IccoaManager {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private UCarAdapter adapter = null;
+    private final LinkGuard guard = new LinkGuard();
+    private android.os.PowerManager.WakeLock sessionLock;
+    private int usbId = -1;
+    private boolean unplugged;
+    private Runnable initTimeout;
+    private final Runnable negotiationTimeout = () -> guard.negotiating = false;
+    private final Runnable endTimeout = () -> {
+        if (guard.ending) {
+            log("No disconnect reason after state 5, ending local session");
+            handleState(null, ST_DISCONNECTED, -1);
+        }
+    };
+
+    public boolean isRunning() { return sdkReady || guard.initializing(); }
+    public boolean isEnding() { return guard.ending || guard.paused; }
+
+    public void usbAttached(int id) {
+        if (id == usbId && !unplugged) return;
+        usbId = id;
+        boolean replug = unplugged;
+        unplugged = false;
+        if (replug && sdkReady && !sessionActive && !guard.ending) {
+            guard.paused = false;
+            cancelReAdvertise();
+            scheduleReAdvertise();
+        }
+    }
+
+    public void usbDetached(int id) {
+        if (id != usbId && usbId != -1) return;
+        unplugged = true;
+        usbId = -1;
+        cancelReAdvertise();
+        // AOA mode changes also detach. Only the SDK can confirm the session ended.
+    }
+
+    private void pairing() {
+        guard.negotiating = true;
+        cancelReAdvertise();
+        main.removeCallbacks(negotiationTimeout);
+        main.postDelayed(negotiationTimeout, 30000);
+    }
+
+    private final Runnable renewLock = this::holdSession;
+    private void holdSession() {
+        if (!sessionActive || guard.ending) return;
+        try {
+            if (sessionLock == null) {
+                android.os.PowerManager pm = (android.os.PowerManager)
+                        appCtx.getSystemService(Context.POWER_SERVICE);
+                sessionLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "CarLink:ICCOA");
+                sessionLock.setReferenceCounted(false);
+            }
+            sessionLock.acquire(600000L);
+            main.removeCallbacks(renewLock);
+            main.postDelayed(renewLock, 480000L);
+        } catch (RuntimeException ex) { log("CPU keepalive unavailable: " + ex); }
+    }
+
+    private void clearSession() {
+        main.removeCallbacks(endTimeout);
+        main.removeCallbacks(negotiationTimeout);
+        main.removeCallbacks(renewLock);
+        if (sessionLock != null && sessionLock.isHeld()) safe("release CPU", sessionLock::release);
+        guard.clearSession();
+        sessionActive = false;
+        sessionEpoch.incrementAndGet();
+        castStarted = false;
+        castSurface = null;
+        lastPinCode = null;
+    }
+
+    private void pauseDiscovery() {
+        guard.paused = true;
+        cancelReAdvertise();
+        cancelAutoRefresh();
+        if (adapter != null) safe("pause USB", () -> adapter.enableUsbDeviceDetection(false));
+    }
+
     private Surface surface = null;
     // Keep measured dimensions across reconnects while the TextureView survives.
     private int surfaceWidth, surfaceHeight;
 
     /** 已经交给 SDK 的那块 Surface。与 {@link #surface} 不同即意味着「换了一块，必须重绑」。 */
-    private Surface castSurface = null;
+    private volatile Surface castSurface = null;
+    private int castGeneration;
+    private boolean frameReady;
+    private final java.util.concurrent.atomic.AtomicLong sessionEpoch = new java.util.concurrent.atomic.AtomicLong();
+
+    public long getSessionEpoch() { return sessionEpoch.get(); }
+    public boolean isCasting() { return castStarted; }
+    public boolean isFrameReady() { return castStarted && frameReady; }
+    public int getCastGeneration() { return castGeneration; }
 
     /** {@link #tryStartCast()} 的重试预算（×500ms = 最长 10 秒）。 */
     private static final int CAST_RETRY_MAX = 20;
@@ -160,6 +248,7 @@ public class IccoaManager {
 
     private void scheduleReAdvertise() {
         main.removeCallbacks(reAdvertiseRunnable);
+        if (unplugged || guard.paused) return;
         boolean wireless = ReconnectBackoff.isWirelessBringupFailure(lastErrorCode);
         long delay = ReconnectBackoff.nextDelayMs(wireless, wirelessFailStreak);
         if (delay != RE_ADVERTISE_DELAY_MS) {
@@ -270,8 +359,10 @@ public class IccoaManager {
     public void setSurface(Surface s, int width, int height) {
         if (width <= 0 || height <= 0) return;
         if (s == castSurface && castStarted) {
-            if (width == surfaceWidth && height == surfaceHeight) return;
-            log("Surface resize " + surfaceWidth + "x" + surfaceHeight + " -> " + width + "x" + height);
+            // A resize keeps the negotiated decoder target and the same BufferQueue.
+            surfaceWidth = width;
+            surfaceHeight = height;
+            return;
         }
         surfaceWidth = width;
         surfaceHeight = height;
@@ -293,7 +384,9 @@ public class IccoaManager {
      * 报致命 -19，之后同一会话再也恢复不了画面。
      */
     public void onSurfaceDestroyed() {
-        log("Surface 销毁 → pauseCast，等待新 Surface 重新绑定");
+        ++castGeneration;
+        frameReady = false;
+        log("本地暂停投屏，等待前台 Surface");
         if (castStarted) pauseCastQuietly();
         castStarted = false;
         castSurface = null;
@@ -302,7 +395,7 @@ public class IccoaManager {
 
     private void pauseCastQuietly() {
         if (adapter == null) return;
-        try { adapter.pauseCast(); } catch (Throwable t) { log("pauseCast 异常: " + t); }
+        try { adapter.pauseCast(false); } catch (Throwable t) { log("pauseCast 异常: " + t); }
     }
 
     // ==================================================================
@@ -311,6 +404,8 @@ public class IccoaManager {
 
     /** 启动（或重启）投屏链路。权限由调用方（Activity）负责。 */
     public void start() {
+        if (isRunning()) return;
+        if (!guard.canStart(screenW, screenH, sessionActive || castStarted)) return;
         log("=== 启动（ICCOA CarLink）===");
         registerAdditionalUsbPhoneVendors();
         if (sdkInitialized && adapter != null) {
@@ -330,6 +425,7 @@ public class IccoaManager {
         }
         try {
             adapter = UCarAdapter.getInstance();
+            connectListener = new ConnectionCallbacks();
             adapter.registerCarConnectListener(connectListener);
             adapter.registerPhoneDataListener(phoneDataListener);
         } catch (Throwable t) {
@@ -394,6 +490,9 @@ public class IccoaManager {
      * 带着旧画布重播更糟，所以每一步独立 try，保证后面的清理一定执行。
      */
     private void deinitAdapter() {
+        guard.invalidate();
+        clearSession();
+        if (initTimeout != null) main.removeCallbacks(initTimeout);
         cancelReAdvertise();
         cancelAutoRefresh();
         if (adapter != null) {
@@ -407,13 +506,10 @@ public class IccoaManager {
             } catch (Throwable ignored) { }
             try { adapter.deInit(); } catch (Throwable t) { log("deInit 异常: " + t); }
         }
+        connectListener = null;
         adapter = null;
         sdkInitialized = false;
         sdkReady = false;
-        castStarted = false;
-        castSurface = null;
-        sessionActive = false;
-        lastPinCode = null;
         initCanvasW = 0;
         initCanvasH = 0;
         wirelessFailStreak = ReconnectBackoff.resetStreak();
@@ -421,23 +517,38 @@ public class IccoaManager {
     }
 
     private void initSdk(UCarConfig config) {
-        boolean posted = adapter.init(appCtx, config, new ICarInitCallback() {
-            @Override
-            public void onInitSuccess() {
-                log("★ onInitSuccess()");
-                sdkReady = true;
-                sdkInitialized = true;   // ★ init-once 守门
-                main.post(() -> safe("doAdvertise", IccoaManager.this::doAdvertise));
-                main.post(IccoaManager.this::scheduleAutoRefresh);   // ★ 启动配对码看门狗
-            }
+        int ticket = guard.beginInit();
+        initTimeout = () -> finishInit(ticket, false, -1);
+        main.postDelayed(initTimeout, 15000);
+        try {
+            boolean posted = adapter.init(appCtx, config, new ICarInitCallback() {
+                @Override public void onInitSuccess() {
+                    main.post(() -> finishInit(ticket, true, 0));
+                }
+                @Override public void onInitFailed(int code) {
+                    main.post(() -> finishInit(ticket, false, code));
+                }
+            });
+            if (!posted) finishInit(ticket, false, -1);
+        } catch (RuntimeException e) {
+            log("init exception " + e);
+            finishInit(ticket, false, -1);
+        }
+    }
 
-            @Override
-            public void onInitFailed(int errCode) {
-                log("✗ onInitFailed(" + errCode + ")"
-                        + (errCode == 10001 ? " ← HandlerThread 启动失败" : ""));
-            }
-        });
-        if (!posted) log("✗ init() 返回 false —— 任务未提交");
+    private void finishInit(int ticket, boolean success, int code) {
+        if (!guard.finishInit(ticket)) return;
+        main.removeCallbacks(initTimeout);
+        if (!success && !sessionActive) {
+            log("SDK init failed/timeout " + code);
+            deinitAdapter();
+            notifyState(ST_FAILED, code);
+            return;
+        }
+        sdkReady = sdkInitialized = true;
+        log("SDK initialized");
+        if (!guard.paused && !sessionActive) safe("doAdvertise", this::doAdvertise);
+        scheduleAutoRefresh();
     }
 
     /**
@@ -448,17 +559,19 @@ public class IccoaManager {
      * 车机、也就不会重新弹窗。只有「停-启」才是一次真正的重播。
      */
     private void reAdvertise() {
-        if (adapter == null) return;
+        if (!guard.mayAdvertise(sessionActive || castStarted) || unplugged || adapter == null) return;
         android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
         if (pm != null && !pm.isInteractive()) {
             log("屏幕已熄灭，暂停重播（避免息屏期间持续 10003 重试）");
             try { adapter.stopAdvertise(); } catch (Throwable ignored) { }
             sessionActive = false;
+            sessionEpoch.incrementAndGet();
             castStarted = false;
             castSurface = null;
             return;
         }
         try {
+            if (connectListener == null) connectListener = new ConnectionCallbacks();
             adapter.registerCarConnectListener(connectListener);
             adapter.registerPhoneDataListener(phoneDataListener);
         } catch (Throwable t) {
@@ -471,6 +584,7 @@ public class IccoaManager {
         castRetry = 0;
         lastPinCode = null;
         sessionActive = false;
+        sessionEpoch.incrementAndGet();
         doAdvertise();
         // 重播之后回到「等待手机」—— 让界面上的失败提示 / 旧配对码及时收回去。
         notifyState(ST_DISCONNECTED, -1);
@@ -482,6 +596,11 @@ public class IccoaManager {
      * <p>与自动刷新走同一条路径，重播后看门狗重新计时。
      */
     public void refreshPairing() {
+        if (sessionActive || guard.ending || guard.initializing() || guard.negotiating) return;
+        guard.paused = false;
+        guard.negotiating = false;
+        unplugged = false;
+        cancelReAdvertise();
         log("=== 手动刷新配对码 ===");
         if (!sdkReady || adapter == null) {
             log("刷新失败：SDK 尚未就绪");
@@ -492,6 +611,9 @@ public class IccoaManager {
     }
 
     public void stop() {
+        guard.invalidate();
+        clearSession();
+        if (initTimeout != null) main.removeCallbacks(initTimeout);
         log("=== 停止 ===");
         if (adapter != null) {
             try { adapter.enableUsbDeviceDetection(false); } catch (Throwable t) { log("disableUsb 异常: " + t); }
@@ -503,34 +625,21 @@ public class IccoaManager {
                 adapter.unregisterPhoneDataListener(phoneDataListener);
             } catch (Throwable ignored) { }
         }
+        connectListener = null;
         main.removeCallbacks(reAdvertiseRunnable);
         cancelAutoRefresh();
-        sessionActive = false;
-        castStarted = false;
-        castSurface = null;
         sdkReady = false;
-        lastPinCode = null;
         // 保留 sdkInitialized —— init() 进程一次性，重启只走 reAdvertise()。
     }
 
-    /**
-     * 仅断开当前会话（用户主动点「断开」），保持广播 —— 手机可立即重新连接。
-     *
-     * <p>与 {@link #stop()} 的区别：{@code stop()} 会停掉广播（相当于彻底关机位），
-     * 本方法只拆会话，车机仍可被发现。
-     */
+    /** Explicit user exit. Resume only on refresh or a fresh physical attachment. */
     public void disconnectSession() {
-        log("=== 断开当前会话（保持广播）===");
+        pauseDiscovery();
+        clearSession();
         if (adapter != null) {
-            try { adapter.pauseCast(); } catch (Throwable t) { log("pauseCast 异常: " + t); }
-            try { adapter.disconnect(); } catch (Throwable t) { log("disconnect 异常: " + t); }
+            safe("pause", () -> adapter.pauseCast());
+            safe("disconnect", () -> adapter.disconnect());
         }
-        sessionActive = false;
-        castStarted = false;
-        castSurface = null;
-        lastPinCode = null;
-        scheduleReAdvertise();
-        scheduleAutoRefresh();
     }
 
     // ==================================================================
@@ -541,7 +650,7 @@ public class IccoaManager {
         if (adapter == null) return;
         try {
             adapter.enableUsbDeviceDetection(true);
-            log("✓ enableUsbDeviceDetection(true) 已开启（USB 有线 + Wi-Fi Direct 双通道就绪）");
+            log("✓ enableUsbDeviceDetection(true) 已开启（USB 检测就绪）");
         } catch (Throwable t) {
             log("enableUsbDeviceDetection 异常: " + t);
         }
@@ -562,27 +671,49 @@ public class IccoaManager {
      * 这里的十秒预算只用于「Surface 已设但尚未 valid」的短暂窗口。
      */
     private void tryStartCast() {
-        if (!sdkReady || !sessionActive || castStarted || adapter == null) return;
+        if (!sdkReady || !sessionActive || isEnding() || castStarted || adapter == null) return;
         Surface s = surface;
-        if (s == null || !s.isValid()) {
+        if (s == null) return;
+        if (!s.isValid()) {
             if (castRetry < CAST_RETRY_MAX) {
                 castRetry++;
-                main.postDelayed(this::tryStartCast, 500);
+                int ticket = castGeneration;
+                long epoch = getSessionEpoch();
+                main.postDelayed(() -> {
+                    if (ticket == castGeneration && epoch == getSessionEpoch() && s == surface) tryStartCast();
+                }, 500);
             }
             return;
         }
         castRetry = 0;
         final String size = surfaceWidth + "x" + surfaceHeight;
-        boolean ok = adapter.startCast(s, videoW, videoH, new IAppSurfaceStateListener() {
-            @Override public void onSurfaceReady() {
-                log("SDK onSurfaceReady: 首帧已解码并送入 Surface " + size);
-            }
-        });
+        final int ticket = ++castGeneration;
+        final long epoch = getSessionEpoch();
+        frameReady = false;
+        boolean ok;
+        try {
+            ok = adapter.startCast(s, videoW, videoH, new IAppSurfaceStateListener() {
+                @Override public void onSurfaceReady() {
+                    main.post(() -> {
+                        if (ticket == castGeneration && epoch == getSessionEpoch() && castSurface == s && castStarted) {
+                            frameReady = true;
+                            log("SDK onSurfaceReady " + size);
+                        }
+                    });
+                }
+            });
+        } catch (RuntimeException failure) {
+            log("startCast failed on local output: " + failure);
+            ok = false;
+        }
+        if (ticket != castGeneration || epoch != getSessionEpoch() || !sessionActive) return;
         castStarted = ok;
         castSurface = ok ? s : null;
         log((ok ? "✓ " : "✗ ") + "startCast(" + videoW + "x" + videoH + ") = " + ok + " surface=" + size);
         if (ok) {
-            main.post(listener::onCastStarted);
+            main.post(() -> {
+                if (ticket == castGeneration && epoch == getSessionEpoch() && castStarted) listener.onCastStarted();
+            });
         }
     }
 
@@ -615,84 +746,76 @@ public class IccoaManager {
     // SDK 回调
     // ==================================================================
 
-    private final ICarConnectListener connectListener = new ICarConnectListener() {
-        @Override
-        public void onPinCode(String pinCode, String carDeviceName) {
-            lastPinCode = pinCode;
-            log("★ onPinCode pinCode=" + pinCode + " carDeviceName=" + carDeviceName);
-            // 新码下发 → 看门狗重新计时，保证用户拿到完整的有效期去确认，不会刚出码就被重播顶掉。
-            scheduleAutoRefresh();
-            main.post(() -> listener.onPinCode(pinCode, carDeviceName));
+    private ConnectionCallbacks connectListener;
+
+    private void handleState(String id, int state, int parameter) {
+        log("state=" + stateName(state) + " param=" + parameter + " epoch=" + getSessionEpoch());
+        if (guard.paused || guard.foreign(id)) {
+            log("Ignored callback from paused or different session");
+            return;
+        }
+        switch (state) {
+            case ST_WFD_STOPPED:
+                // SDK disconnects internally before notifying 5. Wait for reason in 1.
+                if (!guard.beginEnding(sessionActive)) return;
+                castStarted = false;
+                castSurface = null;
+                ++castGeneration;
+                main.postDelayed(endTimeout, 1500);
+                break;
+            case ST_CONNECTED:
+            case ST_WFD_READY:
+                main.removeCallbacks(endTimeout);
+                main.removeCallbacks(negotiationTimeout);
+                if (guard.ending) sessionEpoch.incrementAndGet();
+                guard.connected(id);
+                unplugged = false;
+                sessionActive = true;
+                holdSession();
+                wirelessFailStreak = ReconnectBackoff.resetStreak();
+                lastErrorCode = -1;
+                cancelReAdvertise();
+                cancelAutoRefresh();
+                if (state == ST_WFD_READY) main.post(IccoaManager.this::tryStartCast);
+                break;
+            case ST_FAILED:
+            case ST_DISCONNECTED:
+                if (state == ST_FAILED && sessionActive) return;
+                boolean manual = state == ST_DISCONNECTED && parameter == LinkGuard.USER_DISCONNECT;
+                if (manual) pauseDiscovery();
+                lastErrorCode = state == ST_FAILED ? parameter : -1;
+                if (state == ST_FAILED) wirelessFailStreak =
+                        ReconnectBackoff.streakAfterFailure(wirelessFailStreak, parameter);
+                clearSession();
+                scheduleReAdvertise();
+                if (!guard.paused) scheduleAutoRefresh();
+                break;
+            default:
+                break;
+        }
+        notifyState(state, parameter);
+    }
+
+    private final class ConnectionCallbacks implements ICarConnectListener {
+        @Override public void onPinCode(String pinCode, String carDeviceName) {
+            main.post(() -> {
+                if (this != connectListener || sessionActive || guard.paused) return;
+                pairing();
+                lastPinCode = pinCode;
+                listener.onPinCode(pinCode, carDeviceName);
+            });
         }
 
-        @Override
-        public void onConnectStateChanged(String deviceID, int state, int parameter) {
-            log("onConnectStateChanged state=" + stateName(state) + " parameter=" + parameter);
-            switch (state) {
-                case ST_DISCONNECTED:
-                    // 会话真正结束：清掉已过期的配对码并延时重新广播，手机端 CarWith 会重新发现
-                    // 车机并触发一次全新配对（新的 onPinCode）。
-                    sessionActive = false;
-                    castStarted = false;
-                    castSurface = null;
-                    lastPinCode = null;
-                    scheduleReAdvertise();
-                    scheduleAutoRefresh();
-                    break;
-
-                case ST_CONNECTED:
-                    // 设备已连接：撤销待执行的重新广播与看门狗，绝不打断进行中的会话。
-                    sessionActive = true;
-                    wirelessFailStreak = ReconnectBackoff.resetStreak();   // 链路活了，退避复位
-                    lastErrorCode = -1;
-                    cancelReAdvertise();
-                    cancelAutoRefresh();
-                    break;
-
-                case ST_FAILED:
-                    // 失败 / 需要用户干预（parameter 是错误码）。会话没建立，重播一次把手机叫回来。
-                    // 但无线建链类失败（10003/10006/10008）说明 P2P 组正在 teardown，此时固定
-                    // 1.2 秒硬撞会把共用射频越推越乱 —— 按连续次数指数退避，给回收留出窗口。
-                    lastErrorCode = parameter;
-                    wirelessFailStreak = ReconnectBackoff.streakAfterFailure(wirelessFailStreak, parameter);
-                    log("✗ 连接失败，错误码 " + parameter + " → 重播以重新触发配对");
-                    sessionActive = false;
-                    castStarted = false;
-                    castSurface = null;
-                    lastPinCode = null;
-                    scheduleReAdvertise();
-                    scheduleAutoRefresh();
-                    break;
-
-                case ST_WFD_READY:
-                    // 投屏通道就绪：会话必定在。丢掉旧的 cast 绑定，让新的 Surface 重新起投。
-                    sessionActive = true;
-                    wirelessFailStreak = ReconnectBackoff.resetStreak();   // 通道起来了，退避复位
-                    cancelReAdvertise();
-                    cancelAutoRefresh();
-                    castStarted = false;
-                    castSurface = null;
-                    main.post(IccoaManager.this::tryStartCast);
-                    break;
-
-                case ST_WFD_STOPPED:
-                    // 通道停了但会话可能还活着（手机会重开），只复位 cast，不动 phase。
-                    castStarted = false;
-                    castSurface = null;
-                    break;
-
-                case ST_PHONE_DESKTOP:
-                case ST_PHONE_FOREGROUND:
-                default:
-                    // 手机侧的界面切换，与车机会话无关。
-                    break;
-            }
-            notifyState(state, parameter);
+        @Override public void onConnectStateChanged(String deviceID, int state, int parameter) {
+            main.post(() -> {
+                if (this == connectListener) handleState(deviceID, state, parameter);
+            });
         }
 
-        @Override
-        public void onConnectingProgress(String phoneId, int progress) {
-            log("onConnectingProgress " + progress);
+        @Override public void onConnectingProgress(String phoneId, int progress) {
+            main.post(() -> {
+                if (this == connectListener && !sessionActive && !guard.paused) pairing();
+            });
         }
 
         @Override
@@ -922,7 +1045,7 @@ public class IccoaManager {
                 .setSupportAppWindowCast(false)
                 .build();
 
-        log("通道声明：P2P=true SoftAP=" + SUPPORT_SOFT_AP
+        log("通道声明：P2P=" + ENABLE_WIRELESS + " SoftAP=" + (ENABLE_WIRELESS && SUPPORT_SOFT_AP)
                 + (SUPPORT_SOFT_AP ? "" : "（侧载 APK 拿不到热点权限，见 SUPPORT_SOFT_AP 注释）"));
 
         return new UCarConfig.Builder()
@@ -1029,9 +1152,7 @@ public class IccoaManager {
     }
 
     private void notifyState(int state, int parameter) {
-        main.post(() -> {
-            try { listener.onConnectionStateChanged(state, parameter); } catch (Throwable ignored) { }
-        });
+        listener.onConnectionStateChanged(state, parameter);
     }
 
     private void log(String msg) {
