@@ -188,33 +188,13 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
                 pinCode = if (phase == Phase.Pairing) current.pinCode else null,
             )
         }
-        // 休眠唤醒后 MainActivity 可能已被车机桌面挤到后台，手机连上时直接从后台拉起投屏页
-        if (phase == Phase.Connected &&
-            (state == IcocaLinkState.WFD_READY || state == IcocaLinkState.CONNECTED) &&
-            !com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground
-        ) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (!com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
-                    try {
-                        AppLog.i("ICCOA: background auto-opening projection (state=$state)")
-                        val i = android.content.Intent(
-                            appContext,
-                            com.andrerinas.openheadunit.icoca.IcocaProjectionActivity::class.java
-                        ).apply {
-                            addFlags(
-                                android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                    android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                            )
-                        }
-                        appContext.startActivity(i)
-                    } catch (t: Throwable) {
-                        AppLog.w("ICCOA: background auto-open failed: ${t.message}")
-                    }
-                }
-            }
+        if (prevPhase != Phase.Connected && phase == Phase.Connected) {
+            connections.tryEmit(manager.sessionEpoch)
         }
     }
+
+    // No replay: a background connection must not open a page when the driver returns.
+    internal val connections = kotlinx.coroutines.flow.MutableSharedFlow<Long>(extraBufferCapacity = 1)
 
     override fun onPinCode(pinCode: String?, carDeviceName: String?) {
         AppLog.i("ICCOA: pinCode=$pinCode carDeviceName=$carDeviceName")

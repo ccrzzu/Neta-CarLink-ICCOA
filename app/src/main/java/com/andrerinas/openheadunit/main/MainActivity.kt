@@ -30,9 +30,6 @@ import com.andrerinas.openheadunit.aap.AapProjectionActivity
 import com.andrerinas.openheadunit.aap.AapService
 import com.andrerinas.openheadunit.app.BaseActivity
 import com.andrerinas.openheadunit.connection.CommManager
-import com.andrerinas.openheadunit.connection.IcocaBridge
-import com.andrerinas.openheadunit.connection.IcocaLinkState
-import com.andrerinas.openheadunit.icoca.IcocaProjectionActivity
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.AppPermissions
 import android.content.res.Configuration
@@ -251,7 +248,6 @@ class MainActivity : BaseActivity() {
         }
 
         observeConnectionStateForOverlay()
-        observeIcocaState()
     }
 
     /**
@@ -318,33 +314,6 @@ class MainActivity : BaseActivity() {
             return
         }
         startIcocaLink()
-    }
-
-    /**
-     * Opens the projection screen as soon as the phone session is up.
-     *
-     * The Surface the SDK casts into only exists while [IcocaProjectionActivity] is on screen, so
-     * without this the phone would negotiate a link and then have nowhere to draw. Guarded on
-     * [IcocaProjectionActivity.isForeground] so a re-emitted state can't stack a second copy.
-     */
-    private fun observeIcocaState() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                App.provide(this@MainActivity).icocaBridge.state.collect { icocaState ->
-                    if (icocaState.phase == IcocaLinkState.Phase.Connected) {
-                        // Open once per session: without the flag, coming back from the projection
-                        // screen would bounce the user straight back into it, with no way out.
-                        if (!icocaProjectionOpened && !IcocaProjectionActivity.isForeground) {
-                            AppLog.i("ICCOA: phone connected — opening projection")
-                            icocaProjectionOpened = true
-                            startActivity(IcocaProjectionActivity.intent(this@MainActivity))
-                        }
-                    } else {
-                        icocaProjectionOpened = false
-                    }
-                }
-            }
-        }
     }
 
     /**
@@ -864,13 +833,6 @@ class MainActivity : BaseActivity() {
 
         if (isLauncherTap) {
             AppLog.i("App launched by user tap (referrer: ${referrer ?: "none"})")
-            if (App.provide(this).icocaBridge.state.value.phase == IcocaLinkState.Phase.Connected
-                && !IcocaProjectionActivity.isForeground
-            ) {
-                AppLog.i("ICCOA: launcher tap while connected — returning to projection")
-                icocaProjectionOpened = true
-                startActivity(IcocaProjectionActivity.intent(this))
-            }
         } else if (referrer != null) {
             AppLog.i("App launched by third party: $referrer (action: ${intent?.action})")
         } else {
@@ -1102,14 +1064,6 @@ class MainActivity : BaseActivity() {
         @Volatile var hasAdvancedToActiveState: Boolean = false
 
         const val ACTION_RECREATE_MAIN = "com.andrerinas.openheadunit.ACTION_RECREATE_MAIN"
-
-        /**
-         * True once the projection screen has been opened for the current ICCOA session. Reset
-         * whenever the ICCOA link leaves the Connected phase. Kept on the companion so it survives
-         * the activity recreation that a configuration change triggers.
-         */
-        @Volatile
-        var icocaProjectionOpened: Boolean = false
 
         private var activeInstance: java.lang.ref.WeakReference<MainActivity>? = null
 

@@ -61,6 +61,18 @@ class HomeFragment : Fragment() {
             }
         }
 
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val bridge = app.icocaBridge
+                bridge.connections.collect { epoch ->
+                    if (epoch == bridge.manager.sessionEpoch && !bridge.manager.isEnding &&
+                        bridge.state.value.phase == IcocaLinkState.Phase.Connected &&
+                        view.hasWindowFocus() && isVisible && !IcocaProjectionActivity.isForeground
+                    ) openProjection()
+                }
+            }
+        }
+
         // Keep the AA service alive so the process (and with it the BLE advertisement) is not
         // reaped while the car sits on the standby screen.
         if (app.settings.autoStartOnBoot || app.settings.autoStartOnScreenOn) {
@@ -120,10 +132,16 @@ class HomeFragment : Fragment() {
             if (connected || unsupported) View.GONE else View.VISIBLE
     }
 
+    private var opening = false
+
+    override fun onResume() {
+        super.onResume()
+        opening = false
+    }
+
     private fun openProjection() {
-        // Mark as opened so MainActivity's auto-open observer doesn't immediately re-launch the
-        // projection the moment this fragment's host resumes.
-        MainActivity.icocaProjectionOpened = true
+        if (opening) return
+        opening = true
         startActivity(IcocaProjectionActivity.intent(requireContext()))
     }
 
