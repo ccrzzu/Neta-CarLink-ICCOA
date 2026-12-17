@@ -77,7 +77,7 @@ class SettingsFragment : Fragment() {
     // Wireless items here only appear in Basic when the user connects wirelessly (see filterSettings).
     private val basicSettingIds = setOf(
         "staticBSSID", "appLanguage", "autoStartSettings", "autoConnectSettings", "resolution",
-        "dpiPixelDensity", "viewMode", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
+        "dpiPixelDensity", "showTopCards", "viewMode", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
         "keymap", "version", "about"
     )
 
@@ -117,6 +117,7 @@ class SettingsFragment : Fragment() {
     private var pendingScreenOrientation: Settings.ScreenOrientation? = null
     private var pendingAppLanguage: String? = null
     private var pendingFakeSpeed: Boolean? = null
+    private var pendingShowTopCards: Boolean? = null
 
     private var pendingWifiConnectionMode: Int? = null
     private var pendingHelperConnectionStrategy: Int? = null
@@ -253,6 +254,7 @@ class SettingsFragment : Fragment() {
         pendingKillOnDisconnect = settings.killOnDisconnect
         pendingAutoEnableHotspot = settings.autoEnableHotspot
         pendingFakeSpeed = settings.fakeSpeed
+        pendingShowTopCards = settings.showTopCards
         pendingUseLibusb = settings.useLibusb
 
         pendingWifiConnectionMode = settings.wifiConnectionMode
@@ -365,6 +367,7 @@ class SettingsFragment : Fragment() {
         pendingKillOnDisconnect = settings.killOnDisconnect
         pendingAutoEnableHotspot = settings.autoEnableHotspot
         pendingFakeSpeed = settings.fakeSpeed
+        pendingShowTopCards = settings.showTopCards
         pendingUseLibusb = settings.useLibusb
         pendingWifiConnectionMode = settings.wifiConnectionMode
         pendingHelperConnectionStrategy = settings.helperConnectionStrategy
@@ -513,6 +516,7 @@ class SettingsFragment : Fragment() {
         pendingKillOnDisconnect?.let { settings.killOnDisconnect = it }
         pendingAutoEnableHotspot?.let { settings.autoEnableHotspot = it }
         pendingFakeSpeed?.let { settings.fakeSpeed = it }
+        pendingShowTopCards?.let { settings.showTopCards = it }
         pendingUseLibusb?.let { settings.useLibusb = it }
 
         val oldWifiMode = settings.wifiConnectionMode
@@ -633,6 +637,7 @@ class SettingsFragment : Fragment() {
                         pendingKillOnDisconnect != settings.killOnDisconnect ||
                         pendingAutoEnableHotspot != settings.autoEnableHotspot ||
                         pendingFakeSpeed != settings.fakeSpeed ||
+                        pendingShowTopCards != settings.showTopCards ||
                         pendingWifiConnectionMode != settings.wifiConnectionMode ||
                         pendingHelperConnectionStrategy != settings.helperConnectionStrategy ||
                         pendingWaitForWifi != settings.waitForWifiBeforeWifiDirect ||
@@ -1281,6 +1286,18 @@ class SettingsFragment : Fragment() {
 
         // --- Graphic Settings ---
         items.add(SettingItem.CategoryHeader("graphic", R.string.category_graphic))
+
+        items.add(SettingItem.ToggleSettingEntry(
+            stableId = "showTopCards",
+            nameResId = R.string.show_top_cards,
+            descriptionResId = R.string.show_top_cards_desc,
+            isChecked = pendingShowTopCards!!,
+            onCheckedChanged = { checked ->
+                pendingShowTopCards = checked
+                checkChanges()
+                updateSettingsList()
+            }
+        ))
 
         items.add(SettingItem.SettingEntry(
             stableId = "resolution",

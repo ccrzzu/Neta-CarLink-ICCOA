@@ -2,24 +2,28 @@ package com.andrerinas.openheadunit.icoca
 
 /** Use the same stage for initial negotiation and subsequent window changes. */
 internal object ProjectionLayout {
-    fun showCards(width: Int, height: Int) =
-        height > width / 2 + 64 && height >= 320
+    fun showCards(width: Int, height: Int, enabled: Boolean = false) =
+        // Reserve the cards only when the remaining stage can still show a 2:1 frame.
+        enabled && width >= 800 && height - cardHeight(width) >= width / 2
+
+    private fun cardHeight(width: Int) = (width * 300f / 1568f).toInt().coerceIn(180, 340)
 
     private fun aligned(px: Int) = (px / 16 * 16).coerceAtLeast(16)
 
-    fun stageHeight(width: Int, height: Int): Int {
-        if (!showCards(width, height)) return height
-        val bar = (width * 300f / 1568f).toInt().coerceIn(180, 340)
+    fun stageHeight(width: Int, height: Int, enabled: Boolean = false): Int {
+        if (!showCards(width, height, enabled)) return height
+        val bar = cardHeight(width)
         return aligned(height - bar)
     }
 
-    fun videoSize(width: Int, height: Int): Pair<Int, Int>? {
+    fun videoSize(width: Int, height: Int, longLimit: Int = 0, shortLimit: Int = 0, cards: Boolean = false): Pair<Int, Int>? {
         if (width < 16 || height < 16) return null
-        val w = aligned(width)
-        val h = aligned(stageHeight(width, height))
-        val pixels = w.toDouble() * h
-        if (pixels <= 1_450_000) return w to h
-        val scale = kotlin.math.sqrt(1_400_000.0 / pixels)
-        return aligned((w * scale).toInt()) to aligned((h * scale).toInt())
+        val stage = stageHeight(width, height, cards)
+        val scale = if (longLimit <= 0 || shortLimit <= 0) 1.0 else minOf(
+            1.0, longLimit.toDouble() / maxOf(width, stage), shortLimit.toDouble() / minOf(width, stage)
+        )
+        // AVC uses even dimensions. Keep native 1080 lines instead of cropping to 1072.
+        fun even(px: Int) = ((px * scale + 1e-6).toInt() / 2 * 2).coerceAtLeast(16)
+        return even(width) to even(stage)
     }
 }

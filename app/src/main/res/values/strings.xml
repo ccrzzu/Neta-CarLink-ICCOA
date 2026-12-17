@@ -1080,4 +1080,6 @@
     <string name="cluster_map_trigger_always">Always</string>
     <string name="cluster_map_trigger_cruise">Cruise + nav</string>
     <string name="cluster_map_trigger_navigation">Nav only</string>
+    <string name="show_top_cards">Show top cards</string>
+    <string name="show_top_cards_desc">Show music, weather and time above projection when space allows.</string>
 </resources>

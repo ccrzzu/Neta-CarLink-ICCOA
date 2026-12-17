@@ -55,6 +55,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private val preferences by lazy { getSharedPreferences(Settings.PREFS_NAME, MODE_PRIVATE) }
     private val modeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "view-mode") updateRenderer()
+        if (key == "show-top-cards") {
+            lastWindowWidth = 0
+            rootView?.let { updateWindow(it) }
+        }
     }
     private var activeSurface: Surface? = null
     private var savedSurfaceTexture: SurfaceTexture? = null
@@ -772,8 +776,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
         val proj = projectionContainer ?: return
-        val showAmbient = ProjectionLayout.showCards(rootW, rootH )
-        val targetProjH = ProjectionLayout.stageHeight(rootW, rootH )
+        val showAmbient = ProjectionLayout.showCards(rootW, rootH, settings.showTopCards)
+        val targetProjH = ProjectionLayout.stageHeight(rootW, rootH, settings.showTopCards)
         val vis = if (showAmbient) View.VISIBLE else View.GONE
         topZone?.visibility = vis
         bottomSpacer?.visibility = View.GONE
@@ -1137,7 +1141,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         envParticleWave?.startAnimation()
         clockParticleWave?.startAnimation()
         startCarGpsForwarding()
-        refreshEnvWeatherIfNeeded()
+        if (settings.showTopCards) refreshEnvWeatherIfNeeded()
     }
 
     override fun onPause() {
@@ -1173,7 +1177,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             lastWindowWidth = w
             lastWindowHeight = h
             updateSplitLayout(w, h)
-            AppLog.i("ICCOA window ${root.width}x${root.height} usable ${w}x$h cards=${ProjectionLayout.showCards(w,h )}")
+            AppLog.i("ICCOA window ${root.width}x${root.height} usable ${w}x$h cards=${ProjectionLayout.showCards(w,h, settings.showTopCards)}")
         }
     }
 

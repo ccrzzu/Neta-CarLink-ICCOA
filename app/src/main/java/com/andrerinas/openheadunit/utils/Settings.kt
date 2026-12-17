@@ -66,6 +66,10 @@ class Settings(private val context: Context) {
                 .apply()
         }
 
+    var showTopCards: Boolean
+        get() = prefs.getBoolean("show-top-cards", false)
+        set(value) = prefs.edit().putBoolean("show-top-cards", value).apply()
+
     var resolutionId: Int
         get() = prefs.getInt("resolutionId", 0)
         set(value) = prefs.edit().putInt("resolutionId", value).apply()
