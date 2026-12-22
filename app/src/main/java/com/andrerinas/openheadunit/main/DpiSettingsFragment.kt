@@ -57,8 +57,8 @@ class DpiSettingsFragment : Fragment() {
 
         setupToolbar()
 
-        // Show which DPI "Automatic" actually uses (the device's own density).
-        val detected = detectedDensityDpi()
+
+        val detected = com.andrerinas.openheadunit.icoca.CastQuality.automaticDpi(requireContext())
         autoDesc.text = getString(R.string.dpi_automatic_desc_format, detected)
 
         // If the chosen resolution exceeds the panel, the DPI is computed for the capped resolution
@@ -145,11 +145,6 @@ class DpiSettingsFragment : Fragment() {
         } else {
             findNavController().navigateUp()
         }
-    }
-
-    private fun detectedDensityDpi(): Int {
-        val m = realMetrics()
-        return if (m.densityDpi > 0) m.densityDpi else 160
     }
 
     private fun realMetrics(): DisplayMetrics {

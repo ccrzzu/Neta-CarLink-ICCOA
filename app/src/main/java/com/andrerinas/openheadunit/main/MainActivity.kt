@@ -264,7 +264,11 @@ class MainActivity : BaseActivity() {
      */
     private fun startIcocaLink(attempt: Int = 0) {
         val bridge = App.provide(this).icocaBridge
-        if (isFinishing || isDestroyed || bridge.isStarted) return
+        if (isFinishing || isDestroyed) return
+        if (bridge.isStarted) {
+            currentScreenSize()?.let { bridge.manager.rememberDisplaySize(it.first, it.second) }
+            return
+        }
         val size = currentScreenSize()
         if (size == null) {
             // Already retrying, and this is a fresh call from onResume: one retry chain is enough.
@@ -296,6 +300,18 @@ class MainActivity : BaseActivity() {
         val s = Settings(this)
         val keepBars = (s.fullscreenMode == Settings.FullscreenMode.NONE)
         val raw = DeviceDisplay.usableSizePx(this, keepBars)
+        if (s.fullscreenMode == Settings.FullscreenMode.STATUS_ONLY) {
+            val nav = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+            val bars = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val metrics = windowManager.currentWindowMetrics
+                androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(metrics.windowInsets)
+            } else androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+            val inset = bars?.getInsetsIgnoringVisibility(nav)
+            if (inset != null) {
+                raw[0] -= inset.left + inset.right
+                raw[1] -= inset.bottom
+            }
+        }
         val width = raw[0] - s.insetLeft - s.insetRight
         val height = raw[1] - s.insetTop - s.insetBottom
         return if (width >= 16 && height >= 16) width to height else null

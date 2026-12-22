@@ -56,28 +56,21 @@ public final class DeviceDisplay {
     /**
      * 当前窗口实际可用于投屏渲染的像素尺寸。
      * 当 {@code excludeSystemBars == true}（保留哪吒S等车机上下状态栏/空调栏）时，
-     * 在 API 30+ 上自动扣除 {@link WindowInsets.Type#systemBars()}，并按 16 像素向下对齐以兼容 H.264 编码宏块。
+     * 在 API 30+ 上自动扣除 {@link WindowInsets.Type#systemBars()}，保留原始像素尺寸。
      */
     public static int[] usableSizePx(Context ctx, boolean excludeSystemBars) {
         if (ctx == null) return new int[]{NOT_READY, NOT_READY};
 
         int[] size = currentWindowBounds(ctx, excludeSystemBars);
-        if (ready(size)) return align16(size);
+        if (ready(size)) return size;
 
         if (!excludeSystemBars) {
             size = realDisplayMetrics(ctx);
-            if (ready(size)) return align16(size);
+            if (ready(size)) return size;
         }
 
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-        return align16(new int[]{Math.max(NOT_READY, dm.widthPixels), Math.max(NOT_READY, dm.heightPixels)});
-    }
-
-    private static int[] align16(int[] size) {
-        if (!ready(size)) return size;
-        int w = Math.max(16, (size[0] / 16) * 16);
-        int h = Math.max(16, (size[1] / 16) * 16);
-        return new int[]{w, h};
+        return new int[]{Math.max(NOT_READY, dm.widthPixels), Math.max(NOT_READY, dm.heightPixels)};
     }
 
     /**
