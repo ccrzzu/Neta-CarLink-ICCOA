@@ -12,11 +12,11 @@ import java.io.IOException
 /** Saves an app-owned report without depending on an OEM's document-picker activity. */
 internal object DiagnosticExportStore {
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun saveToDownloads(resolver: ContentResolver, fileName: String, report: String): Uri {
+    fun saveToDownloads(resolver: ContentResolver, fileName: String, report: (java.io.Writer) -> Unit): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DiAuto")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -35,9 +35,23 @@ internal object DiagnosticExportStore {
         }
     }
 
-    fun write(resolver: ContentResolver, uri: Uri, report: String) {
+    // MediaStore may rename a report when a file with the same timestamp already exists.
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun savedPath(resolver: ContentResolver, uri: Uri, fallback: String): String {
+        val columns = arrayOf(MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.DISPLAY_NAME)
+        return runCatching {
+            resolver.query(uri, columns, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val folder = cursor.getString(0) ?: Environment.DIRECTORY_DOWNLOADS
+                val name = cursor.getString(1) ?: fallback
+                folder.trimEnd('/') + "/" + name
+            }
+        }.getOrNull() ?: Environment.DIRECTORY_DOWNLOADS + "/" + fallback
+    }
+
+    fun write(resolver: ContentResolver, uri: Uri, report: (java.io.Writer) -> Unit) {
         val stream = resolver.openOutputStream(uri, "wt")
             ?: throw IOException("Report destination is unavailable")
-        stream.bufferedWriter(Charsets.UTF_8).use { it.write(report) }
+        stream.bufferedWriter(Charsets.UTF_8).use(report)
     }
 }
