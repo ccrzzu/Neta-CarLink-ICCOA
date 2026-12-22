@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectionLayoutTest {
+    @Test fun keepsAllRowsAboveClimateControls() {
+        val (x, y) = ProjectionLayout.transform(1920, 960, 1920, 1080, ProjectionLayout.Scale.AUTO)
+        assertEquals(960f / 1080, x, 0.0001f)
+        assertEquals(1f, y, 0f)
+        assertEquals(1f to 1f, ProjectionLayout.transform(1920, 1080, 1920, 1080, ProjectionLayout.Scale.AUTO))
+    }
+
+    @Test fun scaleOverrides() {
+        assertEquals(1f to 1.125f, ProjectionLayout.transform(1920, 960, 1920, 1080, ProjectionLayout.Scale.COVER))
+        assertEquals(1f to 1f, ProjectionLayout.transform(1920, 960, 1920, 1080, ProjectionLayout.Scale.STRETCH))
+        assertEquals(1f to 0.5f, ProjectionLayout.transform(800, 800, 1600, 800, ProjectionLayout.Scale.FIT))
+    }
+
+    @Test fun touchUsesLocalExtentOnce() {
+        assertEquals(540, ProjectionLayout.coordinate(480f, 960, 1080))
+        assertEquals(1079, ProjectionLayout.coordinate(960f, 960, 1080))
+        assertEquals(0, ProjectionLayout.coordinate(-1f, 960, 1080))
+    }
+
+    @Test fun autoUsesLogicalDensityAndManual140OverridesIt() {
+        fun dpi(choice: Int, system: Int) =
+            CastQuality.select(1920, 1080, 0, 0, choice, system, 30, { _, _, _ -> true }).dpi
+        assertEquals(160, dpi(0, 160))
+        assertEquals(200, dpi(0, 200))
+        assertEquals(140, dpi(140, 160))
+    }
+
     @Test fun landscapeLeavesSpaceForNavigation() {
         for ((w, h) in listOf(1920 to 1080, 1920 to 960, 1280 to 720, 2560 to 1440)) {
             assertFalse(ProjectionLayout.showCards(w, h))

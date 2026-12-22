@@ -105,12 +105,19 @@ internal class ProjectionRecovery(
     private val monitoring get() = active && focused && online && bound && !checking &&
         epoch == manager.sessionEpoch
 
-    // Only recover local decoder failures. SDK state 5 waits for the disconnect reason.
+    private var lastStopId = 0
+
+    // A new SDK video stop gets its own checks, still subject to the shared rebind limit.
     fun checkChannel() {
         if (!monitoring) return
         if (surface?.isValid != true) {
             surfaceLost()
             return
+        }
+        val stopId = manager.videoStopId
+        if (stopId != 0 && lastStopId != stopId) {
+            lastStopId = stopId
+            exhausted = false
         }
         if (exhausted) return
         if (monitor.channel(SystemClock.uptimeMillis(), manager.isCasting) ==
@@ -119,11 +126,14 @@ internal class ProjectionRecovery(
 
     // Reuse the existing ambient-light sample instead of copying a second full frame.
     fun observeFrame(frame: Bitmap) {
-        if (!monitoring || frame.width != 64 || frame.height != 32) return
+        if (manager.fusion.waitingForApp || !monitoring || frame.width != 64 || frame.height != 32) return
         frame.getPixels(ambientPixels, 0, 64, 0, 0, 64, 32)
         val signal = monitor.frame(ambientPixels, textureAdvanced)
         textureAdvanced = false
-        if (manager.isCasting && RecoveryPolicy.hasPicture(ambientPixels)) exhausted = false
+        if (manager.isCasting && RecoveryPolicy.hasPicture(ambientPixels)) {
+            exhausted = false
+            manager.notePictureConfirmed()
+        }
         when (signal) {
             RecoveryPolicy.Monitor.Signal.VERIFY_BLACK -> if (!exhausted) startChecks("black samples")
             RecoveryPolicy.Monitor.Signal.STATIC ->
@@ -149,6 +159,15 @@ internal class ProjectionRecovery(
             setPadding(24, 12, 24, 12)
         }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         stage.addView(this, stage.childCount - 1, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private var cachedAspect = 0f
+    private fun usableFrame(frame: Bitmap): Boolean {
+        val sample = Bitmap.createScaledBitmap(frame, 32, 18, true)
+        val pixels = IntArray(576)
+        sample.getPixels(pixels, 0, 32, 0, 0, 32, 18)
+        if (sample !== frame) sample.recycle()
+        return RecoveryPolicy.hasPicture(pixels)
     }
 
     private val expire = Runnable { clearPreview() }
@@ -186,6 +205,11 @@ internal class ProjectionRecovery(
             readFrame(current, (width * scale).toInt().coerceAtLeast(1),
                 (height * scale).toInt().coerceAtLeast(1)) { frame ->
                 if (frame != null && id == captureId && epoch == manager.sessionEpoch && online) {
+                    if (!usableFrame(frame)) {
+                        log("discard black preview")
+                        return@readFrame
+                    }
+                    cachedAspect = frame.width.toFloat() / frame.height
                     preview.setImageBitmap(frame)
                     if (active) {
                         cover.alpha = 1f
@@ -229,6 +253,10 @@ internal class ProjectionRecovery(
         epoch = -1
     }
 
+    fun appVisible(session: Long) {
+        if (session == manager.sessionEpoch && bound && active && online && !checking) startChecks("fusion app")
+    }
+
     fun connected() {
         if (!active || epoch == manager.sessionEpoch) return
         epoch = manager.sessionEpoch
@@ -237,6 +265,8 @@ internal class ProjectionRecovery(
     }
 
     fun bind(target: View, output: Surface, w: Int, h: Int) {
+        if (preview.drawable != null && h > 0 && kotlin.math.abs(w.toFloat()/h - cachedAspect) > 0.03f)
+            clearPreview()
         if (!active || w <= 0 || h <= 0) return
         if (surface !== output || view !== target) detach()
         else if (width == w && height == h && (bound || pendingSince >= 0)) return
@@ -268,6 +298,7 @@ internal class ProjectionRecovery(
     }
 
     private fun startChecks(reason: String) {
+        lastStopId = manager.videoStopId
         beganAt = SystemClock.uptimeMillis()
         manager.noteAction(reason)
         log("checking reason=$reason")
@@ -287,9 +318,10 @@ internal class ProjectionRecovery(
         }
     }
 
-    private fun scheduleProbe() {
+    private fun scheduleProbe(delay: Long? = null) {
         main.removeCallbacks(probe)
-        main.postDelayed(probe, 800)
+        main.postDelayed(probe, delay ?: if (cover.visibility == View.VISIBLE &&
+            SystemClock.uptimeMillis() - beganAt < 200) 220L else 800L)
     }
 
     private val probe = Runnable {
@@ -297,6 +329,11 @@ internal class ProjectionRecovery(
         if (!active || !online || !checking || epoch != manager.sessionEpoch) return@Runnable
         if (!focused) {
             checking = false
+            return@Runnable
+        }
+        if (manager.fusion.waitingForApp && manager.isCasting) {
+            checking = false
+            clearPreview()
             return@Runnable
         }
         val ticket = generation
@@ -318,29 +355,51 @@ internal class ProjectionRecovery(
                 RecoveryPolicy.hasPicture(pixels)
             }
             // PixelCopy may be unavailable. A valid SDK callback still counts on those devices.
-            val action = policy.evaluate(picture, ready, manager.isCasting)
+            // Early check only removes the overlay. Preserve the recovery retry budget.
+            if (cover.visibility == View.VISIBLE && SystemClock.uptimeMillis() - beganAt < 700 &&
+                (picture != true || !ready || !manager.isCasting)) {
+                log("early probe picture=$picture ready=$ready")
+                scheduleProbe(580L)
+                return@readFrame
+            }
+            if (!manager.videoLinkStable()) {
+                log("skip video recovery while USB link is unsettled")
+                checking = false
+                monitor = RecoveryPolicy.Monitor()
+                return@readFrame
+            }
+            val delay = manager.videoRetryDelay()
+            val action = policy.evaluate(picture, ready, manager.isCasting, delay == 0L)
             log("ready=$ready picture=$picture action=$action elapsedMs=${SystemClock.uptimeMillis() - beganAt}")
             when (action) {
                 RecoveryPolicy.Action.DONE -> {
+                    if (picture == true) manager.notePictureConfirmed()
                     checking = false
                     if (cover.visibility == View.VISIBLE) {
                         cover.animate().alpha(0f).setDuration(150).withEndAction { clearPreview() }.start()
                     } else clearPreview()
                 }
                 RecoveryPolicy.Action.CHECK_AGAIN -> scheduleProbe()
+                RecoveryPolicy.Action.DEFER -> {
+                    log("video rebind cooldown remainingMs=$delay")
+                    scheduleProbe(delay.coerceIn(100L, 2000L))
+                }
                 RecoveryPolicy.Action.REBIND -> {
+                    lastStopId = manager.videoStopId
                     val output = surface ?: return@readFrame
                     if (!output.isValid) {
                         surfaceLost()
                         return@readFrame
                     }
-                    manager.noteVideoRetry()
-                    manager.onSurfaceDestroyed()
-                    manager.setSurface(output, width, height)
-                    scheduleProbe()
+                    if (manager.retryVideo(output, width, height, epoch, cast)) scheduleProbe()
+                    else {
+                        checking = false
+                        monitor = RecoveryPolicy.Monitor()
+                    }
                 }
                 RecoveryPolicy.Action.GIVE_UP -> {
                     // Inconclusive sampling must not suppress a later WFD_STOPPED.
+                    if (picture == false || !manager.isCasting) manager.noteVideoFailure()
                     exhausted = picture != null || !manager.isCasting
                     checking = false
                     clearPreview()

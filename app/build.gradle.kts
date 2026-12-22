@@ -19,6 +19,7 @@ plugins {
 
 android {
     compileSdk = 36
+    useLibrary("android.car", false)
     ndkVersion = "28.2.13676358"
     namespace = "com.andrerinas.openheadunit"
 
@@ -41,7 +42,6 @@ android {
         from(
             "${project.rootDir}/CHANGELOG.md",
             "${project.rootDir}/CHANGELOG-zh.md",
-            "${project.rootDir}/CHANGELOG-zh-TW.md",
             "${project.rootDir}/LICENSE"
         )
         into("${project.layout.buildDirectory.get().asFile}/generated/assets/root")
@@ -280,6 +280,7 @@ androidComponents {
 }
 
 dependencies {
+
     // ★ ICCOA CarLink 车机端 SDK（小米 CarWith）分两步引入：
     //   编译期用 stubs/icar-sdk-stubs.jar（纯签名存根，compileOnly 不进 APK）；
     //   运行期把 SDK dex 作为 classesN.dex 追加进 APK —— 见文件末尾 injectIccoaDex 任务。
@@ -301,6 +302,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.8.2")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.media:media:1.6.0")
+    implementation("androidx.viewpager:viewpager:1.0.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("com.google.android.material:material:1.10.0")
     implementation("androidx.appcompat:appcompat:1.6.1")

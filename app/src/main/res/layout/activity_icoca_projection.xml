@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/icoca_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -426,46 +426,70 @@
 
     <!-- 2:1 Samsung CarLink projection container, flat edges with feathered top/bottom blend -->
     <FrameLayout
-        android:id="@+id/projection_container"
+        android:id="@+id/projection_host"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FF000000">
+        android:background="#FF101722">
 
-        <!-- The selected renderer is inserted below the overlays. -->
-        <View
-            android:id="@+id/seam_top"
+        <FrameLayout
+            android:id="@+id/projection_container"
             android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_gravity="top"
-            android:visibility="gone" />
+            android:layout_height="match_parent"
+            android:background="#FF000000">
 
-        <View
-            android:id="@+id/seam_bot"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_gravity="bottom"
-            android:visibility="gone" />
+            <!-- The selected renderer is inserted below the overlays. -->
+            <View
+                android:id="@+id/seam_top"
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:layout_gravity="top"
+                android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/icoca_hint"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:text="@string/da_connecting"
-            android:textColor="#CCFFFFFF"
-            android:textSize="20sp"
-            android:visibility="gone" />
+            <View
+                android:id="@+id/seam_bot"
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:layout_gravity="bottom"
+                android:visibility="gone" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/icoca_disconnect"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="10dp"
-            android:alpha="0.90"
-            android:text="@string/shortcut_disconnect_title"
-            android:textColor="#FFFFFFFF"
+            <TextView
+                android:id="@+id/icoca_hint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="@string/da_connecting"
+                android:textColor="#CCFFFFFF"
+                android:textSize="20sp"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/icoca_disconnect"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="10dp"
+                android:alpha="0.90"
+                android:text="@string/shortcut_disconnect_title"
+                android:textColor="#FFFFFFFF"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <include layout="@layout/iccoa_fusion_panel" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/fusion_toggle"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_gravity="bottom|left"
+            android:layout_marginLeft="16dp"
+            android:layout_marginBottom="80dp"
+            android:padding="14dp"
+            android:scaleType="fitCenter"
+            android:background="@drawable/fusion_toggle_background"
+            android:elevation="6dp"
+            android:contentDescription="@string/fusion_apps"
+            app:srcCompat="@drawable/ic_fusion_home"
             android:visibility="gone" />
     </FrameLayout>
 

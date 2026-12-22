@@ -9,11 +9,14 @@ data class CastQuality(val width: Int, val height: Int, val dpi: Int, val fps: I
     override fun toString() = "${width}×$height · $dpi DPI · $fps FPS"
 
     companion object {
+        fun automaticDpi(context: Context): Int =
+            context.resources.displayMetrics.densityDpi.takeIf { it > 0 } ?: 160
+
         @JvmStatic fun read(context: Context, width: Int, height: Int): CastQuality {
             val settings = Settings(context)
             val tier = Settings.Resolution.fromId(settings.resolutionId) ?: Settings.Resolution.AUTO
             val base = select(width, height, tier.width, tier.height, settings.dpiPixelDensity,
-                context.resources.displayMetrics.densityDpi, settings.fpsLimit, ::supportsAvc, settings.showTopCards)
+                automaticDpi(context), settings.fpsLimit, ::supportsAvc, settings.showTopCards)
             val choice = settings.videoCodec
             if (choice == "H.264") return base
             val limits = DecoderLimits.read("video/hevc", base.width, base.height)

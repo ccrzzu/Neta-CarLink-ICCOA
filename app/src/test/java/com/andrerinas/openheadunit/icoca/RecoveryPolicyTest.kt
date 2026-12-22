@@ -90,4 +90,22 @@ class RecoveryPolicyTest {
         assertEquals(RecoveryPolicy.Action.CHECK_AGAIN, policy.evaluate(true, true, false))
         assertEquals(RecoveryPolicy.Action.REBIND, policy.evaluate(true, true, false))
     }
+
+    @Test fun cooldownDoesNotSpendEitherRetry() {
+        val policy = RecoveryPolicy()
+        repeat(2) {
+            assertEquals(RecoveryPolicy.Action.CHECK_AGAIN, policy.sample(false))
+            repeat(5) { assertEquals(RecoveryPolicy.Action.DEFER, policy.sample(false, false)) }
+            assertEquals(RecoveryPolicy.Action.REBIND, policy.sample(false))
+        }
+        assertEquals(RecoveryPolicy.Action.CHECK_AGAIN, policy.sample(false))
+        assertEquals(RecoveryPolicy.Action.GIVE_UP, policy.sample(false))
+    }
+
+    @Test fun goodFrameDuringCooldownCancelsRebind() {
+        val policy = RecoveryPolicy()
+        policy.evaluate(false, false, true, false)
+        assertEquals(RecoveryPolicy.Action.DEFER, policy.evaluate(false, false, true, false))
+        assertEquals(RecoveryPolicy.Action.DONE, policy.evaluate(true, false, true, false))
+    }
 }

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/fusion_panel" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:layout_gravity="end"
+    android:orientation="vertical" android:background="@drawable/fusion_backdrop"
+    android:paddingHorizontal="12dp" android:clickable="true" android:visibility="gone">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+        android:gravity="center_vertical">
+        <TextView android:id="@+id/fusion_heading" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="wrap_content"
+            android:text="@string/fusion_title" android:textSize="20sp"
+            android:textStyle="bold" android:textColor="#F3F6FF" />
+        <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:format12Hour="HH:mm" android:format24Hour="HH:mm"
+            android:textSize="18sp" android:textColor="#C3D9EE" />
+    </LinearLayout>
+    <TextView android:id="@+id/fusion_status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textSize="14sp"
+        android:maxLines="2" android:textColor="#B7C9E6" />
+    <androidx.viewpager.widget.ViewPager android:id="@+id/fusion_pages"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+        android:gravity="center_vertical">
+        <ImageButton android:id="@+id/fusion_refresh" android:layout_width="48dp"
+            android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_popup_sync" android:tint="#D4E8FA"
+            android:contentDescription="@string/fusion_refresh" />
+        <TextView android:id="@+id/fusion_dots" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="wrap_content"
+            android:gravity="center" android:textColor="#A9E6F9" android:textSize="15sp" />
+        <ImageButton android:id="@+id/fusion_close" android:layout_width="48dp"
+            android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_close_clear_cancel" android:tint="#D4E8FA"
+            android:contentDescription="@string/fusion_close" />
+    </LinearLayout>
+</LinearLayout>

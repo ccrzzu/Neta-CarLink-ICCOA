@@ -1,26 +1,27 @@
 package com.andrerinas.openheadunit.icoca
 
 internal class RecoveryPolicy {
-    enum class Action { DONE, CHECK_AGAIN, REBIND, GIVE_UP }
+    enum class Action { DONE, CHECK_AGAIN, DEFER, REBIND, GIVE_UP }
 
     private var misses = 0
     private var retries = 0
     private var unknown = 0
 
-    fun evaluate(picture: Boolean?, ready: Boolean, casting: Boolean): Action {
+    fun evaluate(picture: Boolean?, ready: Boolean, casting: Boolean, canRetry: Boolean = true): Action {
         // A failed PixelCopy and a late SDK callback alone cannot prove a black screen.
         if (picture == null && casting && !ready) {
             misses = 0
             return if (++unknown < 3) Action.CHECK_AGAIN else Action.GIVE_UP
         }
-        return sample(visible(picture, ready, casting))
+        return sample(visible(picture, ready, casting), canRetry)
     }
 
     // Two independent samples before disturbing a decoder that may still be warming up.
-    fun sample(fresh: Boolean): Action = when {
+    fun sample(fresh: Boolean, canRetry: Boolean = true): Action = when {
         fresh -> Action.DONE
         ++misses < 2 -> Action.CHECK_AGAIN
         retries >= 2 -> Action.GIVE_UP
+        !canRetry -> Action.DEFER
         else -> {
             retries++
             misses = 0
