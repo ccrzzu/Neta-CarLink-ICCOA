@@ -18,7 +18,7 @@ class AboutFragment : Fragment() {
 
     companion object {
         /** MiAuto's public repository; the source link on this screen points here. */
-        private const val REPO_URL = "https://github.com/PiggyBackBayonet/MiAuto"
+        private const val REPO_URL = "https://github.com/ccrzzu/Neta-CarLink-ICCOA"
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -40,18 +40,19 @@ class AboutFragment : Fragment() {
         val contentText = view.findViewById<TextView>(R.id.about_content_text)
         
         val sb = StringBuilder()
-        sb.append("<b>Special thanks to Mike Reidis for the original headunit protocol and code.</b><br/>")
-        sb.append("<a href=\"https://github.com/mikereidis/headunit\">https://github.com/mikereidis/headunit</a><br/><br/>")
         sb.append("<h3>MiAuto ${com.andrerinas.openheadunit.BuildConfig.VERSION_NAME}</h3>")
-        sb.append("<a href=\"").append(REPO_URL).append("\">MiAuto source and releases</a><br/>")
-        sb.append("MiAuto brings Xiaomi CarWith, OPPO Car+ and vivo Jovi InCar to the car over ICCOA CarLink. It is built on ")
-        sb.append("<a href=\"https://github.com/zutaozhong-hash/DiAuto-Pro\">DiAuto</a> and ")
-        sb.append("<a href=\"https://github.com/andreknieriem/open-headunit\">Open Headunit</a>; ")
-        sb.append("thanks to their authors and contributors. Not affiliated with Google, Xiaomi, OPPO, vivo or BYD.<br/><br/>")
+        sb.append(getString(R.string.miauto_intro)).append("<br/><br/>")
+        sb.append("""<a href="$REPO_URL">${getString(R.string.miauto_source)}</a> · """)
+        sb.append("""<a href="$REPO_URL/issues">${getString(R.string.miauto_feedback)}</a><br/><br/>""")
 
         sb.append(parseMarkdownToHtml(readAsset(changelogAsset())))
         sb.append("<br/><br/>")
 
+        sb.append("""Thanks to <a href="https://github.com/mikereidis/headunit">Mike Reidis</a> for the original headunit protocol and code, """)
+        sb.append("""and to the contributors of <a href="https://github.com/PiggyBackBayonet/MiAuto">MiAuto</a>, """)
+        sb.append("""<a href="https://github.com/zutaozhong-hash/DiAuto-Pro">DiAuto</a> and """)
+        sb.append("""<a href="https://github.com/andreknieriem/open-headunit">Open Headunit</a>.<br/>""")
+        sb.append("Not affiliated with Google, Xiaomi, OPPO, vivo or BYD.<br/><br/>")
         sb.append("<h3>LICENSE</h3>")
         // License is plain text, preserve newlines
         val license = readAsset("LICENSE").replace("\n", "<br/>")

@@ -1,3 +1,71 @@
+# MiAuto 1.2.0
+
+## 2026-12-21 · 1.2.0
+
+### Projection modes
+- The floating apps button starts 16dp from the left and 80dp above the bottom to leave room for map controls. Tap to open the app grid or drag to save a new position.
+- Classic projection remains the default. Check which modes your phone supports or try full-screen and windowed app projection. In either experimental mode, launch apps from the list provided by your phone.
+- Swipe through the dark app grid and long-press to pin apps. Recently used apps follow pinned apps. Phone icons are cached locally, with a default icon when unavailable.
+- Windowed mode now advertises classic, full-screen and windowed support. It prefers windowed projection and can fall back to classic projection.
+- The app grid now uses borderless icons with more spacing. Tap the round grid button at the bottom left of an open app to return to the launcher.
+
+### USB connection
+- Check phone identity and USB events, preserve negotiation during AOA transitions and limit fallback scans. Apply quality changes once the connection is idle.
+
+### Audio and projection
+- Adjust experimental audio mixing to reduce interruptions from notifications. If calls or volume are affected, turn mixing off and reconnect.
+- Keep the session alive when the video channel stops. Defer recovery during USB disruptions and limit automatic video retries without delaying normal screen changes.
+
+### Diagnostics
+- Projection snapshots show the decoder, codec, resolution, frame rate, view type and window acceleration when available. Compare CPU and memory use during projection and on the diagnostics page. Vendor and processing unit estimates are labeled.
+- Check the raw SDK callback, shared modes, selected mode and loaded icon count when investigating a fallback.
+- Keep daily logs for seven days, up to 10 MB per day. Reports show the start and end times and default to the latest day with logs.
+- Record navigation status at USB removal and disconnection, then show when navigation is first detected after a short reconnect. Navigation does not resume automatically.
+- Track pause commands, video rebinds and channel recovery separately. Remove VHAL queries and unavailable projection metrics.
+
+## 2026-12-19 · 1.2.0
+
+### Vehicle diagnostics
+- Added read-only VHAL diagnostics for tire pressure, climate zones and other available vehicle properties with read status.
+
+- USB — Reduce duplicate permission requests, ignore storage-only devices by default and log reconnection times.
+- Audio and diagnostics — Adjust notification mixing, trace focus, routes and SDK events, and hide unsupported audio settings.
+- Display — Adjust DPI handling, discard black previews and check for video recovery earlier.
+
+## 2026-12-18
+
+### Audio and calls
+- Added controls for mixing prompts with music, recovering audio focus and resuming music after calls. Playback resumes once if music was playing before the call and remains paused afterward.
+
+### Display and touch
+- Preserved native 1920×1080 and improved layout and touch mapping with climate controls visible. Added scaling options and cropping diagnostics.
+- Automatic DPI follows system density. Turn it off to select 140 DPI manually.
+
+## 2026-12-17
+
+### USB connection and video recovery
+- Wired USB is the default. Duplicate USB events no longer restart pairing. After disconnecting manually, refresh or reconnect the cable.
+- After reversing, switching apps or toggling full screen, MiAuto first restores local video. Persistent black screens trigger up to two attempts to rebind the video output.
+- Projection opens automatically only when the home page is visible and focused, so you can stay in settings.
+
+### Video quality and display
+- Removed the fixed 1.4 megapixel cap. Auto resolution targets the projection area. Logical and physical DPI are reported separately.
+- Choose resolution, DPI, frame rate and encoding (H.264, prefer H.265 or Auto). Changes apply on the next connection.
+- Immersive full screen is on by default. Optional music, weather and clock cards are off by default.
+
+### Diagnostics and app information
+- The diagnostics page and exported reports now include refresh rates, decoder capabilities, requested video settings, session statistics and the latest disconnect.
+- Updated the MiAuto name and icons. About and Support now includes source code and issue links and a dated update history.
+
+## 2026-12-16
+
+### Projection and compatibility
+- Adapted projection to the window aspect ratio and improved automatic USB connection and reconnection.
+- Added a choice of SurfaceView (default) or TextureView and logged the first frame callback and projection dimensions.
+
+### Builds and upgrades
+- Enabled standalone ICCOA builds and standardized release signing, certificate fingerprint checks and APK naming.
+
 # MiAuto 0.1.3 — 2026-11-03
 
 ## The negotiated canvas was wrong on any panel that is not 1920x720
