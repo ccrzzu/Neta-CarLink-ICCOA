@@ -42,6 +42,14 @@ class UsbReceiver(private val mListener: Listener)          // USB Broadcast Rec
         } ?: return
 
         AppLog.i("USB event=$action vid=${device.vendorId} pid=${device.productId}")
+        if (action == ACTION_USB_DEVICE_PERMISSION || action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+            val elapsed = UsbGrantGate.finish(device.deviceId, android.os.SystemClock.elapsedRealtime())
+            val result = if (action == ACTION_USB_DEVICE_PERMISSION)
+                intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false).toString() else "detached"
+            AppLog.i("USBtrace grant end id=${device.deviceId} result=$result pendingMs=$elapsed")
+        }
+        UsbTimeline.record(context, action, device)
+        if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY && UsbTimeline.ignoreStorage(context, device)) return
         when (action) {
             UsbManager.ACTION_USB_DEVICE_DETACHED -> // If detach...
                 mListener.onUsbDetach(device)

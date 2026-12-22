@@ -31,7 +31,7 @@ class MainViewModel(application: Application): AndroidViewModel(application), Us
     }
 
     override fun onUsbDetach(device: android.hardware.usb.UsbDevice) {
-        App.provide(app).icocaBridge.usbDetached(device.deviceId)
+        App.provide(app).icocaBridge.usbDetached(device)
         usbDevices.value = createDeviceList(settings.allowedDevices)
     }
 
@@ -40,7 +40,7 @@ class MainViewModel(application: Application): AndroidViewModel(application), Us
     }
 
     override fun onUsbAttach(device: android.hardware.usb.UsbDevice) {
-        if (UsbDeviceCompat.isAndroidDevice(device)) App.provide(app).icocaBridge.usbAttached(device.deviceId)
+        App.provide(app).icocaBridge.usbAttached(device)
         usbDevices.value = createDeviceList(settings.allowedDevices)
     }
 

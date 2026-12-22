@@ -47,6 +47,6 @@ Check first connection, reconnect after restarting the app/car, maps,
 music/audio, and any instrument-map features supported by your car.
 If something fails, note the time and steps, car model, DiLink/Android
 version, phone model/OS, and which app you used. Export a diagnostic report
-from Settings → Diagnostics → Save diagnostic report. Reports are saved
-under Downloads/DiAuto or Downloads/DiPlay. Share the report with your test
+from Settings → Diagnostics → Save diagnostic report. On Android 10 or newer, MiAuto saves
+reports directly in Download as `MiAuto-report-YYYYMMDD-HHmmss.txt`. Share the report with your test
 feedback; do not include your hotspot password.

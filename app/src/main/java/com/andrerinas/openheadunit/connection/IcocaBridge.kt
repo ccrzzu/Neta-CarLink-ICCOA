@@ -2,6 +2,8 @@ package com.andrerinas.openheadunit.connection
 
 import android.content.Context
 import android.os.Build
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import com.andrerinas.openheadunit.connection.IcocaLinkState.Phase
 import com.andrerinas.openheadunit.utils.AppLog
 import com.miauto.app.IccoaManager
@@ -92,6 +94,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
         started = true
         AppLog.i("ICCOA: start()")
         updatePhase(Phase.Advertising)
+        syncPhone(false)
         manager.start()
     }
 
@@ -106,8 +109,45 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
 
     val isStarted: Boolean get() = started && manager.isRunning
 
-    fun usbAttached(id: Int) = manager.usbAttached(id)
-    fun usbDetached(id: Int) = manager.usbDetached(id)
+    private fun phones(): List<UsbPhone>? = runCatching {
+        val usb = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
+        usb.deviceList.values.mapNotNull { UsbPhone.identify(it) }
+    }.onFailure { AppLog.w("USBtrace device list unavailable") }.getOrNull()
+
+    // Cold start or missed broadcast: recover the identity without starting discovery.
+    private fun syncPhone(connected: Boolean) {
+        val visible = phones() ?: return
+        val phone = UsbPhone.select(visible) ?: return
+        if (connected && !phone.accessory) return
+        manager.observeUsb(phone)
+    }
+
+    fun usbAttached(device: UsbDevice): Boolean {
+        val phone = UsbPhone.identify(device) ?: return false
+        val visible = phones() ?: return false
+        if (!phone.acceptsAttach(manager.trackedUsb, visible, state.value.phase == Phase.Connected)) {
+            AppLog.i("USBtrace ignored stale or ambiguous attach id=${phone.id}")
+            return false
+        }
+        manager.usbAttached(phone)
+        return true
+    }
+
+    fun usbDetached(device: UsbDevice) {
+        val phone = UsbPhone.identify(device) ?: return
+        if (manager.trackedUsb != phone) return
+        val epoch = manager.sessionEpoch
+        fun checkRemoval(recheck: Boolean) {
+            if (manager.sessionEpoch != epoch || manager.trackedUsb != phone) return
+            val visible = phones()
+            if (visible != null && phone.acceptsDetach(manager.trackedUsb, visible, epoch, manager.sessionEpoch)) {
+                manager.usbDetached(phone)
+            } else if (recheck) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ checkRemoval(false) }, 250)
+            } else AppLog.i("USBtrace unconfirmed removal id=${phone.id}")
+        }
+        checkRemoval(true)
+    }
 
     /** Pause discovery until explicit refresh or USB reattachment. */
     fun disconnectSession() {
@@ -192,11 +232,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             }}",
             "SDK 请求  ${manager.quality ?: "待初始化"}",
             "最近投屏区域  ${lastStage ?: "待测量"}",
-            "\n实际投屏",
-            "实际视频编码  暂无法读取",
-            "解码分辨率  暂无法读取",
-            "实时投屏帧率  暂无法读取",
-            "手机输出 DPI  暂无法读取",
+            manager.modeReport(),
             "\n连接诊断",
             manager.sessionReport()
         ).joinToString("\n")
@@ -231,6 +267,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             )
         }
         if (prevPhase != Phase.Connected && phase == Phase.Connected) {
+            syncPhone(true)
             connections.tryEmit(manager.sessionEpoch)
         }
     }

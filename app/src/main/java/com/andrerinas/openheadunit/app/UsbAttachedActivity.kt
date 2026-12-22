@@ -76,31 +76,7 @@ class UsbAttachedActivity : Activity() {
         AppLog.i("USB Intent: $intent")
 
         if (BuildConfig.ICCOA_ONLY) {
-            // In MiAuto ICCOA mode, never send Google Android Auto AOA strings (which hijack
-            // the phone away from ICCOA CarLink). Instead, wake MainActivity so ICCOA SDK's
-            // own AOAConnectManager / ShareLinkService handles the USB phone cleanly.
-            val device = resolveUsbDevice(intent)
-            if (device != null) {
-                val usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
-                if (!usbManager.hasPermission(device)) {
-                    try {
-                        usbManager.requestPermission(device, UsbReceiver.createPermissionPendingIntent(this))
-                    } catch (_: Exception) {}
-                }
-            }
-            // MainActivity owns permission checks and the measured canvas, including cold USB starts.
-            val bridge = App.provide(this).icocaBridge
-            if (device != null) bridge.usbAttached(device.deviceId)
-            if (!bridge.isStarted && !com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
-                try {
-                    startActivity(Intent(this, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "ICCOA USB auto-connect")
-                    })
-                } catch (e: Exception) {
-                    AppLog.w("Could not start MainActivity on ICCOA USB attach: ${e.message}")
-                }
-            }
+            handleIccoaAttach(intent)
             finish()
             return
         }
@@ -197,10 +173,44 @@ class UsbAttachedActivity : Activity() {
         }.start()
     }
 
+    private fun handleIccoaAttach(intent: Intent?) {
+        val device = runCatching { resolveUsbDevice(intent) }.getOrNull() ?: return
+        val bridge = App.provide(this).icocaBridge
+        if (!bridge.usbAttached(device)) return
+        run {
+            val usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+            val granted = usbManager.hasPermission(device)
+            val gate = com.andrerinas.openheadunit.connection.UsbGrantGate
+            val now = android.os.SystemClock.elapsedRealtime()
+            val request = gate.begin(device.deviceId, granted, now)
+            AppLog.i("USBtrace grant id=${device.deviceId} vid=${device.vendorId} pid=${device.productId} granted=$granted request=$request t=$now")
+            if (request) {
+                try {
+                    usbManager.requestPermission(device, UsbReceiver.createPermissionPendingIntent(this))
+                } catch (e: Exception) {
+                    gate.finish(device.deviceId, now)
+                    AppLog.w("USBtrace permission error ${e.javaClass.simpleName}")
+                }
+            }
+        }
+        // MainActivity owns permission checks and the measured canvas, including cold USB starts.
+        if (!bridge.isStarted && !com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
+            try {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "ICCOA USB auto-connect")
+                })
+            } catch (e: Exception) {
+                AppLog.w("Could not start MainActivity on ICCOA USB attach: ${e.message}")
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
 
         if (BuildConfig.ICCOA_ONLY) {
+            handleIccoaAttach(intent)
             finish()
             return
         }
