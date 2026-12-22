@@ -731,7 +731,14 @@
     <string name="resolution_high_bandwidth_message">此分辨率会占用更多带宽，需要稳定的连接：良好的 5GHz WiFi 或稳定的 USB 连接。若出现延迟，请选择较低的分辨率。</string>
     <string name="resolution_use_anyway">仍要使用</string>
     <string name="resolution_use_recommended">使用建议值</string>
-    <string name="dpi_automatic_desc_format">使用设备密度（%1$d DPI）</string>
+    <string name="dpi_automatic_desc_format">自动投屏密度（%1$d DPI）</string>
+    <string name="projection_scale">投屏画面缩放</string>
+    <string-array name="projection_scales">
+        <item>自动适配（优先完整显示）</item>
+        <item>完整显示</item>
+        <item>铺满裁剪</item>
+        <item>拉伸填充</item>
+    </string-array>
     <string name="dpi_input_hint">DPI</string>
     <string name="onb_dpi_huge">巨大</string>
     <string name="onb_vehicle_title">你的车</string>
@@ -945,7 +952,9 @@
     <string name="da_connection_setup_hint">选择连接方式并设置车载热点。</string>
     <string name="da_diagnostics">诊断</string>
     <string name="da_diagnostics_hint">保存或分享连接报告。</string>
-    <string name="diagnostic_report_instructions">重现连接问题后保存报告。报告包含近期应用日志和连接设置，不包含已保存的凭据。在 Android 10 或更新版本，报告保存到 Downloads/DiAuto。</string>
+    <string name="diagnostic_report_instructions">默认导出最近有日志的一天，也可选择近 7 天内的其他日期。报告摘要为导出时的状态，不包含已保存的凭据。Android 10 及以上默认保存到「下载」（Download）根目录。</string>
+    <string name="export_diagnostic_day">按日期导出</string>
+    <string name="no_diagnostic_days">暂无可导出的日志</string>
     <string name="save_diagnostic_report">保存诊断报告</string>
     <string name="choose_report_location">选择保存位置</string>
     <string name="native_local_hotspot_wifi_settings">打开车辆 Wi-Fi 设置</string>
@@ -1030,4 +1039,32 @@
     <string name="iccoa_quality_saved">画质设置已保存，下次连接时生效。</string>
     <string name="show_top_cards">是否显示顶部卡片</string>
     <string name="show_top_cards_desc">空间足够时，在投屏画面上方显示音乐、天气和时间。</string>
+    <string name="miauto_intro">MiAuto 基于 ICCOA CarLink，针对哪吒车机进行适配与优化，默认支持 USB 有线连接。支持小米 CarWith、OPPO Car+ 和 vivo Jovi InCar。</string>
+    <string name="miauto_source">项目源码</string>
+    <string name="miauto_feedback">问题反馈</string>
+    <string name="mix_prompts">导航、通知与音乐混播</string>
+    <string name="mix_prompts_hint">实验性混播，减少焦点丢失引起的暂停。可能与车机其他声音同时播放，通话或音量异常时请关闭并重新连接。</string>
+    <string name="recover_focus">自动恢复音乐焦点</string>
+    <string name="recover_focus_hint">手机仍在播放但音乐失去焦点时，最多重试 6 次。</string>
+    <string name="resume_calls">通话结束后恢复音乐</string>
+    <string name="resume_calls_hint">电话或微信等网络通话前正在播放，挂断后仍暂停时尝试恢复一次。</string>
+    <string name="ignore_storage_title">忽略 U 盘</string>
+    <string name="ignore_storage_desc">U 盘插拔不参与投屏连接处理，仍记录 USB 诊断日志。</string>
+    <string name="diagnostic_download_path">内部存储 → 下载\n%1$s</string>
+    <string name="diagnostic_open_report">打开报告</string>
+    <string name="diagnostic_no_viewer">报告已保存，车机无法打开此文本文件。</string>
+    <string-array name="iccoa_modes">
+        <item>经典投屏（默认）</item>
+        <item>融合投屏能力检测（优先经典）</item>
+        <item>融合投屏（应用全屏 · 实验）</item>
+        <item>融合投屏（应用窗口 · 实验）</item>
+    </string-array>
+    <string name="iccoa_mode">投屏工作模式</string>
+    <string name="iccoa_mode_saved">已保存。请拔下 USB，等诊断页显示新模式已生效后再连接。</string>
+    <string name="fusion_pinned">已置顶</string>
+    <string name="fusion_unpinned">已取消置顶</string>
+    <string name="fusion_apps">应用</string>
+    <string name="fusion_refresh">刷新</string>
+    <string name="fusion_title">手机应用</string>
+    <string name="fusion_close">关闭</string>
 </resources>

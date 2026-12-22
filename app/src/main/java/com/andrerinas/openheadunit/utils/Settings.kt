@@ -66,6 +66,26 @@ class Settings(private val context: Context) {
                 .apply()
         }
 
+    var ignoreUsbStorage: Boolean
+        get() = prefs.getBoolean("ignoreUsbStorage", true)
+        set(value) = prefs.edit().putBoolean("ignoreUsbStorage", value).apply()
+
+    var mixPrompts: Boolean
+        get() = prefs.getBoolean("mixPrompts", true)
+        set(value) = prefs.edit().putBoolean("mixPrompts", value).apply()
+
+    var recoverFocus: Boolean
+        get() = prefs.getBoolean("recoverFocus", true)
+        set(value) = prefs.edit().putBoolean("recoverFocus", value).apply()
+
+    var resumeCalls: Boolean
+        get() = prefs.getBoolean("resumeCalls", true)
+        set(value) = prefs.edit().putBoolean("resumeCalls", value).apply()
+
+    var projectionMode: com.miauto.app.ProjectionMode
+        get() = com.miauto.app.ProjectionMode.from(prefs.getString("iccoa-work-mode", null))
+        set(value) = prefs.edit().putString("iccoa-work-mode", value.name).apply()
+
     var showTopCards: Boolean
         get() = prefs.getBoolean("show-top-cards", false)
         set(value) = prefs.edit().putBoolean("show-top-cards", value).apply()
@@ -326,6 +346,11 @@ class Settings(private val context: Context) {
         set(orientation) {
             prefs.edit().putInt(KEY_SCREEN_ORIENTATION, orientation.value).apply()
         }
+
+    internal var projectionScale: com.andrerinas.openheadunit.icoca.ProjectionLayout.Scale
+        get() = com.andrerinas.openheadunit.icoca.ProjectionLayout.Scale.values()
+            .getOrNull(prefs.getInt("projection-scale", 0)) ?: com.andrerinas.openheadunit.icoca.ProjectionLayout.Scale.AUTO
+        set(value) = prefs.edit().putInt("projection-scale", value.ordinal).apply()
 
     var dpiPixelDensity: Int
         get() = prefs.getInt("dpi-pixel-density", 0) // Default 0 for Auto

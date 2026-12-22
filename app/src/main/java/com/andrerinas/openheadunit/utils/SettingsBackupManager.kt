@@ -96,6 +96,7 @@ object SettingsBackupManager {
         "head-unit-make" to ValueType.STRING,
         "head-unit-model" to ValueType.STRING,
         "wifi-connection-mode" to ValueType.INT,
+        "iccoa-work-mode" to ValueType.STRING,
         "video-codec" to ValueType.STRING,
         "fps-limit" to ValueType.INT,
         "auto-connect-last-session" to ValueType.BOOLEAN,

@@ -77,7 +77,7 @@ class SettingsFragment : Fragment() {
     // Wireless items here only appear in Basic when the user connects wirelessly (see filterSettings).
     private val basicSettingIds = setOf(
         "staticBSSID", "appLanguage", "autoStartSettings", "autoConnectSettings", "resolution",
-        "dpiPixelDensity", "showTopCards", "viewMode", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
+        "dpiPixelDensity", "projectionMode", "showTopCards", "projectionScale", "resumeCalls", "recoverFocus", "ignoreUsbStorage", "mixPrompts", "viewMode", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
         "keymap", "version", "about"
     )
 
@@ -94,8 +94,10 @@ class SettingsFragment : Fragment() {
     private var pendingStaticBSSID: String? = null
     private var pendingFullscreenMode: Settings.FullscreenMode? = null
     private var pendingViewMode: Settings.ViewMode? = null
+    private var pendingScale: com.andrerinas.openheadunit.icoca.ProjectionLayout.Scale? = null
     private var pendingForceSoftware: Boolean? = null
     private var pendingSoftwareVideoDecoder: Settings.SoftwareVideoDecoder? = null
+    private var pendingMode = com.miauto.app.ProjectionMode.CLASSIC
     private var pendingVideoCodec: String? = null
     private var pendingFpsLimit: Int? = null
     private var pendingBluetoothAddress: String? = null
@@ -118,6 +120,10 @@ class SettingsFragment : Fragment() {
     private var pendingAppLanguage: String? = null
     private var pendingFakeSpeed: Boolean? = null
     private var pendingShowTopCards: Boolean? = null
+    private var pendingResumeCalls: Boolean? = null
+    private var pendingRecoverFocus: Boolean? = null
+    private var pendingIgnoreUsbStorage: Boolean? = null
+    private var pendingMixPrompts: Boolean? = null
 
     private var pendingWifiConnectionMode: Int? = null
     private var pendingHelperConnectionStrategy: Int? = null
@@ -223,8 +229,10 @@ class SettingsFragment : Fragment() {
         pendingStaticBSSID = settings.staticBSSID
         pendingFullscreenMode = settings.fullscreenMode
         pendingViewMode = settings.viewMode
+        pendingScale = settings.projectionScale
         pendingForceSoftware = settings.forceSoftwareDecoding
         pendingSoftwareVideoDecoder = settings.softwareVideoDecoder
+        pendingMode = settings.projectionMode
         pendingVideoCodec = settings.videoCodec
         pendingFpsLimit = settings.fpsLimit
         pendingBluetoothAddress = settings.bluetoothAddress
@@ -255,6 +263,10 @@ class SettingsFragment : Fragment() {
         pendingAutoEnableHotspot = settings.autoEnableHotspot
         pendingFakeSpeed = settings.fakeSpeed
         pendingShowTopCards = settings.showTopCards
+        pendingResumeCalls = settings.resumeCalls
+        pendingRecoverFocus = settings.recoverFocus
+        pendingIgnoreUsbStorage = settings.ignoreUsbStorage
+        pendingMixPrompts = settings.mixPrompts
         pendingUseLibusb = settings.useLibusb
 
         pendingWifiConnectionMode = settings.wifiConnectionMode
@@ -340,8 +352,10 @@ class SettingsFragment : Fragment() {
         pendingPixelAspectRatioE4 = settings.pixelAspectRatioE4
         pendingFullscreenMode = settings.fullscreenMode
         pendingViewMode = settings.viewMode
+        pendingScale = settings.projectionScale
         pendingForceSoftware = settings.forceSoftwareDecoding
         pendingSoftwareVideoDecoder = settings.softwareVideoDecoder
+        pendingMode = settings.projectionMode
         pendingVideoCodec = settings.videoCodec
         pendingFpsLimit = settings.fpsLimit
         pendingBluetoothAddress = settings.bluetoothAddress
@@ -368,6 +382,10 @@ class SettingsFragment : Fragment() {
         pendingAutoEnableHotspot = settings.autoEnableHotspot
         pendingFakeSpeed = settings.fakeSpeed
         pendingShowTopCards = settings.showTopCards
+        pendingResumeCalls = settings.resumeCalls
+        pendingRecoverFocus = settings.recoverFocus
+        pendingIgnoreUsbStorage = settings.ignoreUsbStorage
+        pendingMixPrompts = settings.mixPrompts
         pendingUseLibusb = settings.useLibusb
         pendingWifiConnectionMode = settings.wifiConnectionMode
         pendingHelperConnectionStrategy = settings.helperConnectionStrategy
@@ -470,6 +488,8 @@ class SettingsFragment : Fragment() {
         }
         pendingShowNavigationNotifications?.let { settings.showNavigationNotifications = it }
         pendingSyncMediaSessionAaMetadata?.let { settings.syncMediaSessionWithAaMetadata = it }
+        val modeChanged = pendingMode != settings.projectionMode
+        if (modeChanged) settings.projectionMode = pendingMode
         val qualityChanged = pendingVideoCodec != settings.videoCodec || pendingResolution != settings.resolutionId ||
             pendingFpsLimit != settings.fpsLimit || pendingDpi != settings.dpiPixelDensity
         pendingResolution?.let { settings.resolutionId = it }
@@ -479,6 +499,7 @@ class SettingsFragment : Fragment() {
         pendingFullscreenMode?.let { settings.fullscreenMode = it }
         val oldViewMode = settings.viewMode
         pendingViewMode?.let { settings.viewMode = it }
+        pendingScale?.let { settings.projectionScale = it }
         pendingForceSoftware?.let { settings.forceSoftwareDecoding = it }
         pendingSoftwareVideoDecoder?.let { settings.softwareVideoDecoder = it }
         pendingVideoCodec?.let { settings.videoCodec = it }
@@ -519,6 +540,10 @@ class SettingsFragment : Fragment() {
         pendingAutoEnableHotspot?.let { settings.autoEnableHotspot = it }
         pendingFakeSpeed?.let { settings.fakeSpeed = it }
         pendingShowTopCards?.let { settings.showTopCards = it }
+        pendingResumeCalls?.let { settings.resumeCalls = it }
+        pendingRecoverFocus?.let { settings.recoverFocus = it }
+        pendingIgnoreUsbStorage?.let { settings.ignoreUsbStorage = it }
+        pendingMixPrompts?.let { settings.mixPrompts = it }
         pendingUseLibusb?.let { settings.useLibusb = it }
 
         val oldWifiMode = settings.wifiConnectionMode
@@ -542,7 +567,7 @@ class SettingsFragment : Fragment() {
         pendingInsetBottom?.let { settings.insetBottom = it }
 
         settings.commit()
-        if (qualityChanged) App.provide(requireContext()).icocaBridge.manager.qualityChanged()
+        if (qualityChanged || modeChanged) App.provide(requireContext()).icocaBridge.manager.qualityChanged()
         AppLog.init(settings, requireContext().applicationContext)
 
         // View mode is only the local rendering backend, so apply it to a running projection
@@ -584,7 +609,11 @@ class SettingsFragment : Fragment() {
         updateSaveButtonState()
         updateSettingsList()
 
-        Toast.makeText(context, if (qualityChanged) R.string.iccoa_quality_saved else R.string.settings_saved, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, when {
+            modeChanged -> R.string.iccoa_mode_saved
+            qualityChanged -> R.string.iccoa_quality_saved
+            else -> R.string.settings_saved
+        }, if (modeChanged) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
         if (languageChanged || hudMirroringChanged) {
             requireActivity().recreate()
@@ -605,8 +634,10 @@ class SettingsFragment : Fragment() {
                         pendingStaticBSSID != settings.staticBSSID ||
                         pendingFullscreenMode != settings.fullscreenMode ||
                         pendingViewMode != settings.viewMode ||
+                        pendingScale != settings.projectionScale ||
                         pendingForceSoftware != settings.forceSoftwareDecoding ||
                         pendingSoftwareVideoDecoder != settings.softwareVideoDecoder ||
+                        pendingMode != settings.projectionMode ||
                         pendingVideoCodec != settings.videoCodec ||
                         pendingFpsLimit != settings.fpsLimit ||
                         pendingBluetoothAddress != settings.bluetoothAddress ||
@@ -641,6 +672,10 @@ class SettingsFragment : Fragment() {
                         pendingAutoEnableHotspot != settings.autoEnableHotspot ||
                         pendingFakeSpeed != settings.fakeSpeed ||
                         pendingShowTopCards != settings.showTopCards ||
+                        pendingResumeCalls != settings.resumeCalls ||
+                        pendingRecoverFocus != settings.recoverFocus ||
+                        pendingIgnoreUsbStorage != settings.ignoreUsbStorage ||
+                        pendingMixPrompts != settings.mixPrompts ||
                         pendingWifiConnectionMode != settings.wifiConnectionMode ||
                         pendingHelperConnectionStrategy != settings.helperConnectionStrategy ||
                         pendingWaitForWifi != settings.waitForWifiBeforeWifiDirect ||
@@ -1287,6 +1322,28 @@ class SettingsFragment : Fragment() {
         // --- Graphic Settings ---
         items.add(SettingItem.CategoryHeader("graphic", R.string.category_graphic))
 
+        if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY) {
+            val modes = com.miauto.app.ProjectionMode.values()
+            val labels = resources.getStringArray(R.array.iccoa_modes)
+            items.add(SettingItem.SettingEntry(
+                stableId = "projectionMode",
+                nameResId = R.string.iccoa_mode,
+                value = labels[pendingMode.ordinal],
+                searchKeywords = labels.joinToString(" "),
+                onClick = {
+                    MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+                        .setTitle(R.string.iccoa_mode)
+                        .setSingleChoiceItems(labels, pendingMode.ordinal) { dialog, index ->
+                            pendingMode = modes[index]
+                            checkChanges()
+                            dialog.dismiss()
+                            updateSettingsList()
+                        }
+                        .show()
+                }
+            ))
+        }
+
         items.add(SettingItem.ToggleSettingEntry(
             stableId = "showTopCards",
             nameResId = R.string.show_top_cards,
@@ -1385,6 +1442,23 @@ class SettingsFragment : Fragment() {
                     }
                     .setNegativeButton(R.string.cancel, null)
                     .show()
+            }
+        ))
+
+        val scales = resources.getStringArray(R.array.projection_scales)
+        items.add(SettingItem.SettingEntry(
+            stableId = "projectionScale",
+            nameResId = R.string.projection_scale,
+            value = scales[pendingScale?.ordinal ?: 0],
+            onClick = {
+                MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+                    .setTitle(R.string.projection_scale)
+                    .setSingleChoiceItems(scales, pendingScale?.ordinal ?: 0) { dialog, which ->
+                        pendingScale = com.andrerinas.openheadunit.icoca.ProjectionLayout.Scale.values()[which]
+                        checkChanges()
+                        dialog.dismiss()
+                        updateSettingsList()
+                    }.show()
             }
         ))
 
@@ -1676,6 +1750,54 @@ class SettingsFragment : Fragment() {
         items.add(SettingItem.CategoryHeader("audio", R.string.category_audio))
 
         items.add(SettingItem.ToggleSettingEntry(
+            stableId = "resumeCalls",
+            nameResId = R.string.resume_calls,
+            descriptionResId = R.string.resume_calls_hint,
+            isChecked = pendingResumeCalls ?: true,
+            onCheckedChanged = { checked ->
+                pendingResumeCalls = checked
+                checkChanges()
+                updateSettingsList()
+            }
+        ))
+
+        items.add(SettingItem.ToggleSettingEntry(
+            stableId = "recoverFocus",
+            nameResId = R.string.recover_focus,
+            descriptionResId = R.string.recover_focus_hint,
+            isChecked = pendingRecoverFocus ?: true,
+            onCheckedChanged = { checked ->
+                pendingRecoverFocus = checked
+                checkChanges()
+                updateSettingsList()
+            }
+        ))
+
+        items.add(SettingItem.ToggleSettingEntry(
+            stableId = "ignoreUsbStorage",
+            nameResId = R.string.ignore_storage_title,
+            descriptionResId = R.string.ignore_storage_desc,
+            isChecked = pendingIgnoreUsbStorage ?: true,
+            onCheckedChanged = { checked ->
+                pendingIgnoreUsbStorage = checked
+                checkChanges()
+                updateSettingsList()
+            }
+        ))
+
+        items.add(SettingItem.ToggleSettingEntry(
+            stableId = "mixPrompts",
+            nameResId = R.string.mix_prompts,
+            descriptionResId = R.string.mix_prompts_hint,
+            isChecked = pendingMixPrompts ?: true,
+            onCheckedChanged = { checked ->
+                pendingMixPrompts = checked
+                checkChanges()
+                updateSettingsList()
+            }
+        ))
+
+        items.add(SettingItem.ToggleSettingEntry(
             stableId = "musicViaBluetooth",
             nameResId = R.string.da_bluetooth_music,
             descriptionResId = R.string.da_bluetooth_music_hint,
@@ -1863,6 +1985,15 @@ class SettingsFragment : Fragment() {
                 .show()
             }
         ))
+
+        if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY) {
+            val autoOnly = setOf(
+                "musicViaBluetooth", "enableAudioSink", "staticAudioFocus",
+                "separateAudioStreams", "useAacAudio", "audioVolumeOffsets",
+                "audioLatencyMultiplier", "audioQueueCapacity"
+            )
+            items.removeAll { it.stableId in autoOnly }
+        }
 
         // --- Backup Settings ---
         items.add(SettingItem.CategoryHeader("backup", R.string.category_backup))
@@ -2761,6 +2892,7 @@ class SettingsFragment : Fragment() {
     private fun handleResetSettings(snapshot: ImportSnapshot, result: SettingsBackupManager.ResetResult) {
         val ctx = context ?: return
         settings = App.provide(ctx).settings
+        if ("iccoa-work-mode" in result.changedKeys) App.provide(ctx).icocaBridge.manager.qualityChanged()
         applyWirelessSideEffects(snapshot, ctx)
 
         // Re-evaluate app theme engine to immediately apply default theme
@@ -2968,6 +3100,7 @@ class SettingsFragment : Fragment() {
     private fun handleImportedSettings(snapshot: ImportSnapshot, result: SettingsBackupManager.ImportResult) {
         val ctx = context ?: return
         settings = App.provide(ctx).settings
+        if ("iccoa-work-mode" in result.changedKeys) App.provide(ctx).icocaBridge.manager.qualityChanged()
         applyWirelessSideEffects(snapshot, ctx)
 
         // Re-evaluate app theme engine to immediately apply static or dynamic theme

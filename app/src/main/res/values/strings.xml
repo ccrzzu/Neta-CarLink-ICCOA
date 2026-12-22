@@ -170,7 +170,14 @@
     <string name="onb_change_later">You can change this later in Settings.</string>
     <string name="dpi_automatic">Automatic</string>
     <string name="dpi_automatic_desc">Use the device density</string>
-    <string name="dpi_automatic_desc_format">Uses the device density (%1$d DPI)</string>
+    <string name="dpi_automatic_desc_format">Automatic projection density (%1$d DPI)</string>
+    <string name="projection_scale">Projection scaling</string>
+    <string-array name="projection_scales">
+        <item>Automatic (fit)</item>
+        <item>Fit entire frame</item>
+        <item>Fill and crop</item>
+        <item>Stretch to fill</item>
+    </string-array>
     <string name="dpi_value_format">%1$d DPI</string>
     <string name="dpi_input_hint">DPI</string>
 
@@ -950,7 +957,9 @@
     <string name="da_connection_setup_hint">Choose a connection and set up your car hotspot.</string>
     <string name="da_diagnostics">Diagnostics</string>
     <string name="da_diagnostics_hint">Save or share a connection report.</string>
-    <string name="diagnostic_report_instructions">Reproduce the connection issue, then save a report. Reports include recent app logs and connection settings, with saved credentials omitted. On Android 10 or newer, reports save to Downloads/DiAuto.</string>
+    <string name="diagnostic_report_instructions">Save the latest available day or select another day from the last 7 days. The summary always shows current information. Saved credentials are omitted. On Android 10 or newer, reports save to Download.</string>
+    <string name="export_diagnostic_day">Export by date</string>
+    <string name="no_diagnostic_days">No diagnostic logs available</string>
     <string name="save_diagnostic_report">Save diagnostic report</string>
     <string name="choose_report_location">Choose save location</string>
     <string name="setup_edit_hotspot">Edit saved hotspot · %1$s</string>
@@ -1083,4 +1092,32 @@
     <string name="iccoa_quality_saved">Quality saved. Changes apply on the next connection.</string>
     <string name="show_top_cards">Show top cards</string>
     <string name="show_top_cards_desc">Show music, weather and time above projection when space allows.</string>
+    <string name="miauto_intro">MiAuto uses ICCOA CarLink and is optimized for NETA head units. Wired USB is enabled by default. Supported services include Xiaomi CarWith, OPPO Car+ and vivo Jovi InCar.</string>
+    <string name="miauto_source">Source code</string>
+    <string name="miauto_feedback">Report an issue</string>
+    <string name="mix_prompts">Mix navigation and notifications with music</string>
+    <string name="mix_prompts_hint">Experimental mixing may keep other audio playing. If calls or volume are affected, turn off and reconnect.</string>
+    <string name="recover_focus">Recover music focus</string>
+    <string name="recover_focus_hint">Retry up to six times if the phone is playing without focus.</string>
+    <string name="resume_calls">Resume music after calls</string>
+    <string name="resume_calls_hint">Try once if music was playing before a phone or internet call and remains paused.</string>
+    <string name="ignore_storage_title">Ignore USB storage</string>
+    <string name="ignore_storage_desc">Keep USB drives out of projection connection handling. USB diagnostics stay enabled.</string>
+    <string name="diagnostic_download_path">Internal storage → Downloads\n%1$s</string>
+    <string name="diagnostic_open_report">Open report</string>
+    <string name="diagnostic_no_viewer">Report saved. This device could not open the text file.</string>
+    <string-array name="iccoa_modes">
+        <item>Classic (default)</item>
+        <item>Check fusion support · prefer classic</item>
+        <item>Fusion · full-screen app (experimental)</item>
+        <item>Fusion · windowed app (experimental)</item>
+    </string-array>
+    <string name="iccoa_mode">Projection mode</string>
+    <string name="iccoa_mode_saved">Saved. Disconnect USB and wait for the new mode in Diagnostics before reconnecting.</string>
+    <string name="fusion_pinned">Pinned</string>
+    <string name="fusion_unpinned">Unpinned</string>
+    <string name="fusion_apps">Apps</string>
+    <string name="fusion_refresh">Refresh</string>
+    <string name="fusion_title">Phone apps</string>
+    <string name="fusion_close">Close</string>
 </resources>
