@@ -3,6 +3,12 @@ package com.miauto.app;
 /** Main-thread policy. A USB enumeration event is never permission to restart a running SDK. */
 final class LinkGuard {
     static final int USER_DISCONNECT = 11;
+    static final long CONFIRM_MS = 450;
+
+    boolean canConfirmDisconnect(boolean active, int parameter) {
+        return active && !paused && !ending && !negotiating && parameter == -1;
+    }
+
     private int initTicket;
     private boolean initializing;
     private String device;
@@ -54,6 +60,24 @@ final class LinkGuard {
         ending = false;
         negotiating = false;
     }
+
+    boolean canRecoverVideo(boolean active, boolean unplugged, boolean confirming, boolean retryPending) {
+        return active && !unplugged && !confirming && !retryPending
+                && !paused && !ending && !negotiating && !initializing;
+    }
+
+    boolean canReinitialize(boolean active, boolean pendingDisconnect, boolean retryPending,
+                            boolean usbBusy, long quietMs) {
+        return mayAdvertise(active) && device == null && !pendingDisconnect && !retryPending
+                && !usbBusy && quietMs >= IDLE_MS;
+    }
+
+    boolean canPrepareMode(boolean changed, boolean unplugged, boolean usbBusy, long quietMs) {
+        return paused && changed && unplugged && !usbBusy && quietMs >= IDLE_MS
+                && !initializing && !ending && !negotiating && device == null;
+    }
+
+    static final long IDLE_MS = 3000;
 
     boolean mayAdvertise(boolean active) {
         return !active && !paused && !ending && !initializing && !negotiating;
