@@ -11,7 +11,7 @@ internal object UsbTrace {
     private val failure = Regex("""bulk(Read|Write):|onHeartBeatTimeout|onConnectTimeout|connect time out|bulkTransfer(In|Out).*?(error|exception|fail)|notify connect error|reset usb connection|heart beat time out|send heart beat error|Exception when read data by AOA""", RegexOption.IGNORE_CASE)
 
     fun recovering(key: String) = recovery.containsMatchIn(key)
-    fun diagnostic(key: String) = key != "bulkTransfer" && failure.containsMatchIn(key)
+    fun diagnostic(key: String) = key.startsWith("usb.") || (key != "bulkTransfer" && failure.containsMatchIn(key))
 
     fun details(line: String): String = buildString {
         ioctl.find(line)?.groupValues?.let {

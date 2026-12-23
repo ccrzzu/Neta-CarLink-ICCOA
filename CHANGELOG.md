@@ -1,4 +1,25 @@
-# MiAuto 1.2.0
+# MiAuto 1.6.0
+
+## 2026-12-22 · 1.6.0
+
+### Fusion projection and mirroring
+- Use SDK OpenGL rendering for app windows and mirroring. Apply rotation and cropping, sync touch bounds, and fit the mirror to the decoded video aspect ratio.
+- Use the SDK window video interface for app window startup and recovery. Adjust scaling and touch coordinates using the phone’s display mode and window size.
+- Log mirror video startup, surface binding and decoder information.
+
+### USB connection
+- Check USB access at startup and on attachment before starting a scan. Diagnostics now record serial number access errors and storage device permission status.
+- Fix a crash during USB receiver registration on Android 14. Forward the attach event to the SDK once per device enumeration after permission is confirmed.
+
+### Startup compatibility
+- Extract projection libraries during installation so the startup check can find them on compatible ARM64 devices.
+
+### ICCOA projection modes
+- Added the ICCOA 1.6.4 compatibility build on this branch while keeping classic projection as the default.
+- The home page now shows direct radio options for Classic projection, Integrated projection (app full screen), Integrated projection (app window), and Phone mirroring.
+- Projection capabilities are detected automatically during connection. The separate capability-detection option was removed.
+- When a requested mode is unavailable, the connection falls back to classic projection and records the shared capabilities and fallback reason on the diagnostics page.
+- Existing saved capability-detection preferences are treated as classic projection. Mode changes take effect on the next connection.
 
 ## 2026-12-21 · 1.2.0
 

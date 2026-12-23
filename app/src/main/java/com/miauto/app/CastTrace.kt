@@ -1,6 +1,7 @@
 package com.miauto.app
 
 import android.content.Context
+import com.andrerinas.openheadunit.connection.UsbPhone
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
@@ -19,7 +20,7 @@ internal object CastTrace {
 
     private val started = AtomicBoolean()
     private val events = Regex("onHeartBeatTimeout|onConnectTimeout|bulkRead: ioctl returns|bulkWrite: ioctl returns|bulkRead: invalid parameter|bulkWrite: invalid parameter|bulkRead: unknown exception|bulkWrite: unknown exception|heart beat time out|send heart beat error|connect time out, no device attached|connect time out in cast phase [(]usb[)]|connect time out|Exception when read data by AOA|try to reset usb connection fail|mUsbDeviceConnection or mUsbEndpointIn is null|MEDIA_PAUSE|sendKeyEvent|handleLossAudioFocus|requestAudioFocus|abandonAudioFocus|onAudioFocusChange|STREAM_NOTIFICATION|STREAM_SYSTEM|startAccessoryMode|changeToAccessoryMode|startUsbDeviceScanning|USB_DEVICE_DETACHED|retry bulkTransferIn error|retry bulkTransferOut error|bulkTransferIn error|bulkTransferOut error|bulkTransferOut end, error|bulkTransferIn catch exception|bulkTransferOut catch exception|head bulkTransferIn fail|body bulkTransferIn fail|wait reconnect usb device timeout|notify connect error|reConnectUsbDevice|resetDevice|reset usb connection|start accessory mode success|start accessory mode fail|initUsbDevice success|startAOAConnectThread|stopAOAConnectThread|UCar connect exit|set usb device scanning|bulkTransfer|disconnect|WFD_STOPPED|timeout|broken pipe|connection reset", RegexOption.IGNORE_CASE)
-    private val tag = Regex("""^[VDIWEF]/(?:UCar_|easylog_|AOAConnectManager|AOAHostSetup|AOAAccessoryReceiver|USBIO|UsbNative|TimerManager|ShareLink|AudioPlayerMgr|AudioPlayer(?=\s*:)|UCarAdapter)[^:]*:""")
+    private val tag = Regex("""^[VDIWEF]/(?:UCar_|easylog_|AOAConnectManager|AOAHostSetup|AOAAccessoryReceiver|USBIO|UsbNative|TimerManager|ShareLink|AudioPlayerMgr|AudioPlayer@|AudioPlayer(?=\s*:)|UCarAdapter)[^:]*:""")
 
     // SDK 1.5.3 logs these at method entry, even if the player is already paused.
     private val playerCall = Regex("""\b(pause|resume), usage: (1[0-7]|[0-9])\b""")
@@ -50,6 +51,11 @@ internal object CastTrace {
     internal fun classify(line: String): String? {
         if (!tag.containsMatchIn(line)) return null
         val message = line.substringAfter(':')
+        if ("AOAConnectManager" in line.substringBefore(':') || "AOAHostSetup" in line.substringBefore(':')) {
+            if ("SecurityException" in message && "permission to access device" in message) return "usb.permissionDenied"
+            if ("UsbDevice.getSerialNumber(" in message) return "usb.serialRead"
+            if ("Exception when connect UCar by AOA" in message) return "usb.connectException"
+        }
         if ("AudioPlayer" in line.substringBefore(':') || "AudioPlayer" in message)
             playerEvent(message)?.let { return it }
         return events.findAll(message).take(4).map { it.value }
@@ -128,7 +134,7 @@ internal object CastTrace {
             val state = runCatching {
                 val usb = context.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
                 usb.deviceList.values.sortedBy { it.deviceId }.joinToString { d ->
-                    "id=${d.deviceId} vid=${d.vendorId} pid=${d.productId} permission=${usb.hasPermission(d)}"
+                    "id=${d.deviceId} vid=${d.vendorId} pid=${d.productId} storage=${UsbPhone.storageOnly(d)} permission=${usb.hasPermission(d)}"
                 }
             }.getOrDefault("unavailable")
             AppLog.i("USBtrace sdkEvent=$at delayMs=${SystemClock.elapsedRealtime()-at} visible=[$state]")

@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CastTraceTest {
+    @Test fun serialPermissionErrorsAreRedacted() {
+        assertEquals("usb.permissionDenied", CastTrace.classify(
+            "E/AOAConnectManager: java.lang.SecurityException: User has not given 10291/com.miauto.app permission to access device /dev/bus/usb/002/002"))
+        assertEquals("usb.serialRead", CastTrace.classify(
+            "E/AOAConnectManager: at android.hardware.usb.UsbDevice.getSerialNumber(UsbDevice.java:157)"))
+    }
+
     @Test fun privatePayloadAndUnrelatedTagsAreExcluded() {
         assertNull(CastTrace.classify("I/Other: MEDIA_PAUSE"))
         assertNull(CastTrace.classify("I/UCar_Audio: contact=12345"))
@@ -22,6 +29,7 @@ class CastTraceTest {
     }
 
     @Test fun localPlayerCallsAreSeparateFromKeysAndStreamCommands() {
+        assertEquals("player.pause usage=1", CastTrace.classify("I/AudioPlayer@42: pause, usage: 1"))
         assertEquals("player.pause usage=1", CastTrace.classify("D/AudioPlayer: pause, usage: 1 private"))
         assertEquals("player.resume usage=12", CastTrace.classify("D/easylog_AudioPlayer: resume, usage: 12"))
         assertEquals("player.pausePlayer streams=STREAM_CAST_MUSIC",
