@@ -204,10 +204,10 @@
                 android:orientation="vertical">
 
                 <ImageView
-                    android:layout_width="96dp"
-                    android:layout_height="96dp"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
                     android:layout_gravity="center_horizontal"
-                    android:layout_marginBottom="20dp"
+                    android:layout_marginBottom="6dp"
                     android:importantForAccessibility="no"
                     android:src="@mipmap/ic_launcher" />
 
@@ -236,6 +236,8 @@
                     android:text="@string/da_settings_hint"
                     android:textColor="@color/da_muted"
                     android:textSize="14sp" />
+
+                <include layout="@layout/home_projection_modes" />
             </LinearLayout>
         </LinearLayout>
 

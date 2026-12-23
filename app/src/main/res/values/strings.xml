@@ -1108,9 +1108,9 @@
     <string name="diagnostic_no_viewer">Report saved. This device could not open the text file.</string>
     <string-array name="iccoa_modes">
         <item>Classic (default)</item>
-        <item>Check fusion support · prefer classic</item>
-        <item>Fusion · full-screen app (experimental)</item>
-        <item>Fusion · windowed app (experimental)</item>
+        <item>Fusion · full-screen app</item>
+        <item>Fusion · windowed app</item>
+        <item>Phone mirror</item>
     </string-array>
     <string name="iccoa_mode">Projection mode</string>
     <string name="iccoa_mode_saved">Saved. Disconnect USB and wait for the new mode in Diagnostics before reconnecting.</string>

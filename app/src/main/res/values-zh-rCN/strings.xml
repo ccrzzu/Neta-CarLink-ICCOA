@@ -1055,9 +1055,9 @@
     <string name="diagnostic_no_viewer">报告已保存，车机无法打开此文本文件。</string>
     <string-array name="iccoa_modes">
         <item>经典投屏（默认）</item>
-        <item>融合投屏能力检测（优先经典）</item>
-        <item>融合投屏（应用全屏 · 实验）</item>
-        <item>融合投屏（应用窗口 · 实验）</item>
+        <item>融合投屏（应用全屏）</item>
+        <item>融合投屏（应用小窗）</item>
+        <item>手机镜像</item>
     </string-array>
     <string name="iccoa_mode">投屏工作模式</string>
     <string name="iccoa_mode_saved">已保存。请拔下 USB，等诊断页显示新模式已生效后再连接。</string>

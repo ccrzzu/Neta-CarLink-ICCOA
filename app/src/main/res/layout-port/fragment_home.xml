@@ -206,6 +206,8 @@
                 android:text="@string/da_settings_hint"
                 android:textColor="@color/da_muted"
                 android:textSize="14sp" />
+
+            <include layout="@layout/home_projection_modes" />
         </LinearLayout>
 
         <!-- Legal footer: MiAuto is an independent project, not a BYD / ICCOA / Xiaomi product. -->

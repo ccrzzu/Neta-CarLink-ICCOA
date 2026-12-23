@@ -77,7 +77,7 @@ class SettingsFragment : Fragment() {
     // Wireless items here only appear in Basic when the user connects wirelessly (see filterSettings).
     private val basicSettingIds = setOf(
         "staticBSSID", "appLanguage", "autoStartSettings", "autoConnectSettings", "resolution",
-        "dpiPixelDensity", "projectionMode", "showTopCards", "projectionScale", "resumeCalls", "recoverFocus", "ignoreUsbStorage", "mixPrompts", "viewMode", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
+        "dpiPixelDensity", "showTopCards", "projectionScale", "resumeCalls", "recoverFocus", "ignoreUsbStorage", "mixPrompts", "viewMode", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
         "keymap", "version", "about"
     )
 
@@ -97,7 +97,6 @@ class SettingsFragment : Fragment() {
     private var pendingScale: com.andrerinas.openheadunit.icoca.ProjectionLayout.Scale? = null
     private var pendingForceSoftware: Boolean? = null
     private var pendingSoftwareVideoDecoder: Settings.SoftwareVideoDecoder? = null
-    private var pendingMode = com.miauto.app.ProjectionMode.CLASSIC
     private var pendingVideoCodec: String? = null
     private var pendingFpsLimit: Int? = null
     private var pendingBluetoothAddress: String? = null
@@ -232,7 +231,6 @@ class SettingsFragment : Fragment() {
         pendingScale = settings.projectionScale
         pendingForceSoftware = settings.forceSoftwareDecoding
         pendingSoftwareVideoDecoder = settings.softwareVideoDecoder
-        pendingMode = settings.projectionMode
         pendingVideoCodec = settings.videoCodec
         pendingFpsLimit = settings.fpsLimit
         pendingBluetoothAddress = settings.bluetoothAddress
@@ -355,7 +353,6 @@ class SettingsFragment : Fragment() {
         pendingScale = settings.projectionScale
         pendingForceSoftware = settings.forceSoftwareDecoding
         pendingSoftwareVideoDecoder = settings.softwareVideoDecoder
-        pendingMode = settings.projectionMode
         pendingVideoCodec = settings.videoCodec
         pendingFpsLimit = settings.fpsLimit
         pendingBluetoothAddress = settings.bluetoothAddress
@@ -488,8 +485,6 @@ class SettingsFragment : Fragment() {
         }
         pendingShowNavigationNotifications?.let { settings.showNavigationNotifications = it }
         pendingSyncMediaSessionAaMetadata?.let { settings.syncMediaSessionWithAaMetadata = it }
-        val modeChanged = pendingMode != settings.projectionMode
-        if (modeChanged) settings.projectionMode = pendingMode
         val qualityChanged = pendingVideoCodec != settings.videoCodec || pendingResolution != settings.resolutionId ||
             pendingFpsLimit != settings.fpsLimit || pendingDpi != settings.dpiPixelDensity
         pendingResolution?.let { settings.resolutionId = it }
@@ -567,7 +562,7 @@ class SettingsFragment : Fragment() {
         pendingInsetBottom?.let { settings.insetBottom = it }
 
         settings.commit()
-        if (qualityChanged || modeChanged) App.provide(requireContext()).icocaBridge.manager.qualityChanged()
+        if (qualityChanged) App.provide(requireContext()).icocaBridge.manager.qualityChanged()
         AppLog.init(settings, requireContext().applicationContext)
 
         // View mode is only the local rendering backend, so apply it to a running projection
@@ -610,10 +605,9 @@ class SettingsFragment : Fragment() {
         updateSettingsList()
 
         Toast.makeText(context, when {
-            modeChanged -> R.string.iccoa_mode_saved
             qualityChanged -> R.string.iccoa_quality_saved
             else -> R.string.settings_saved
-        }, if (modeChanged) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        }, Toast.LENGTH_SHORT).show()
 
         if (languageChanged || hudMirroringChanged) {
             requireActivity().recreate()
@@ -637,7 +631,6 @@ class SettingsFragment : Fragment() {
                         pendingScale != settings.projectionScale ||
                         pendingForceSoftware != settings.forceSoftwareDecoding ||
                         pendingSoftwareVideoDecoder != settings.softwareVideoDecoder ||
-                        pendingMode != settings.projectionMode ||
                         pendingVideoCodec != settings.videoCodec ||
                         pendingFpsLimit != settings.fpsLimit ||
                         pendingBluetoothAddress != settings.bluetoothAddress ||
@@ -1321,28 +1314,6 @@ class SettingsFragment : Fragment() {
 
         // --- Graphic Settings ---
         items.add(SettingItem.CategoryHeader("graphic", R.string.category_graphic))
-
-        if (com.andrerinas.openheadunit.BuildConfig.ICCOA_ONLY) {
-            val modes = com.miauto.app.ProjectionMode.values()
-            val labels = resources.getStringArray(R.array.iccoa_modes)
-            items.add(SettingItem.SettingEntry(
-                stableId = "projectionMode",
-                nameResId = R.string.iccoa_mode,
-                value = labels[pendingMode.ordinal],
-                searchKeywords = labels.joinToString(" "),
-                onClick = {
-                    MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
-                        .setTitle(R.string.iccoa_mode)
-                        .setSingleChoiceItems(labels, pendingMode.ordinal) { dialog, index ->
-                            pendingMode = modes[index]
-                            checkChanges()
-                            dialog.dismiss()
-                            updateSettingsList()
-                        }
-                        .show()
-                }
-            ))
-        }
 
         items.add(SettingItem.ToggleSettingEntry(
             stableId = "showTopCards",

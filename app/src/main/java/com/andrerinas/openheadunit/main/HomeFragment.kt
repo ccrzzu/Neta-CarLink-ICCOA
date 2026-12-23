@@ -7,6 +7,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.Toast
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import com.miauto.app.ProjectionMode
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -42,6 +46,23 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, state: Bundle?) {
         view.findViewById<View>(R.id.settings_button).setOnClickListener {
             startActivity(Intent(requireContext(), SettingsActivity::class.java))
+        }
+        val group = view.findViewById<RadioGroup>(R.id.projection_modes)
+        modeLabels().forEachIndexed { index, label ->
+            val option = layoutInflater.inflate(R.layout.home_projection_option, group, false) as RadioButton
+            option.id = View.generateViewId()
+            option.text = label
+            option.tag = ProjectionMode.values()[index]
+            group.addView(option)
+        }
+        group.setOnCheckedChangeListener { buttons, id ->
+            val selected = buttons.findViewById<RadioButton>(id)?.tag as? ProjectionMode
+                ?: return@setOnCheckedChangeListener
+            if (selected != app.settings.projectionMode) {
+                app.settings.projectionMode = selected
+                app.icocaBridge.manager.qualityChanged()
+                Toast.makeText(requireContext(), R.string.iccoa_mode_saved, Toast.LENGTH_LONG).show()
+            }
         }
         // Going back to the car does not tear down a connection or disable reconnect.
         view.findViewById<View>(R.id.exit_button).setOnClickListener {
@@ -134,8 +155,14 @@ class HomeFragment : Fragment() {
 
     private var opening = false
 
+    private fun modeLabels(): Array<String> {
+        return resources.getStringArray(R.array.iccoa_modes)
+    }
+
     override fun onResume() {
         super.onResume()
+        val group = requireView().findViewById<RadioGroup>(R.id.projection_modes)
+        group.check(group.getChildAt(app.settings.projectionMode.ordinal).id)
         opening = false
     }
 
