@@ -4,7 +4,11 @@ import androidx.appcompat.app.AppCompatDelegate
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.Context
+import com.andrerinas.openheadunit.connection.SdkUsbForwarder
 import android.os.UserManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -22,6 +26,31 @@ class App : Application() {
 
     private val component: AppComponent by lazy {
         AppComponent(this)
+    }
+
+    @Volatile private var sdkUsbReceiver: BroadcastReceiver? = null
+    val sdkUsbRegistered get() = sdkUsbReceiver != null
+
+    override fun unregisterReceiver(receiver: BroadcastReceiver) {
+        super.unregisterReceiver(receiver)
+        if (receiver === sdkUsbReceiver) sdkUsbReceiver = null
+    }
+
+    // The 1.7 AOA receiver mixes a private attach action with system detach.
+    override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter): Intent? {
+        if (receiver != null && filter.hasAction(SdkUsbForwarder.ATTACH)) {
+            // Use baseContext to avoid re-entering this overload on older Android versions.
+            return ContextCompat.registerReceiver(baseContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                .also {
+                    sdkUsbReceiver = receiver
+                    AppLog.i("USBtrace SDK attach receiver registered (private)")
+                    // Registration and the init callback can arrive in either order.
+                    android.os.Handler(mainLooper).post {
+                        if (sdkUsbReceiver === receiver) component.icocaBridge.manager.forwardUsbIfReady()
+                    }
+                }
+        }
+        return super.registerReceiver(receiver, filter)
     }
 
     override fun attachBaseContext(base: Context?) {

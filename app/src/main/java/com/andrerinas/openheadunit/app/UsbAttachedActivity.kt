@@ -177,22 +177,6 @@ class UsbAttachedActivity : Activity() {
         val device = runCatching { resolveUsbDevice(intent) }.getOrNull() ?: return
         val bridge = App.provide(this).icocaBridge
         if (!bridge.usbAttached(device)) return
-        run {
-            val usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
-            val granted = usbManager.hasPermission(device)
-            val gate = com.andrerinas.openheadunit.connection.UsbGrantGate
-            val now = android.os.SystemClock.elapsedRealtime()
-            val request = gate.begin(device.deviceId, granted, now)
-            AppLog.i("USBtrace grant id=${device.deviceId} vid=${device.vendorId} pid=${device.productId} granted=$granted request=$request t=$now")
-            if (request) {
-                try {
-                    usbManager.requestPermission(device, UsbReceiver.createPermissionPendingIntent(this))
-                } catch (e: Exception) {
-                    gate.finish(device.deviceId, now)
-                    AppLog.w("USBtrace permission error ${e.javaClass.simpleName}")
-                }
-            }
-        }
         // MainActivity owns permission checks and the measured canvas, including cold USB starts.
         if (!bridge.isStarted && !com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
             try {

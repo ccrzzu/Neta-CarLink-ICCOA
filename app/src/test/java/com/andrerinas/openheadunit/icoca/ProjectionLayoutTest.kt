@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectionLayoutTest {
+    @Test fun sdkUsesOrientedContentOnceAndFitsDecodedMirror() {
+        assertEquals(540 to 1080, ProjectionLayout.sdkBounds(1690, 1080, 1410 to 2820))
+        assertEquals(1690 to 845, ProjectionLayout.sdkBounds(1690, 1080, 2820 to 1410))
+        assertEquals(1080 to 476, ProjectionLayout.sdkBounds(1080, 2460, 1080 to 476))
+        assertEquals(1690 to 1080, ProjectionLayout.sdkBounds(1690, 1080, null))
+        assertNull(ProjectionLayout.sdkBounds(0, 1080, null))
+    }
+
     @Test fun keepsAllRowsAboveClimateControls() {
         val (x, y) = ProjectionLayout.transform(1920, 960, 1920, 1080, ProjectionLayout.Scale.AUTO)
         assertEquals(960f / 1080, x, 0.0001f)

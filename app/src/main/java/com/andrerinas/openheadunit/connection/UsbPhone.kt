@@ -32,11 +32,13 @@ internal data class UsbPhone(val id: Int, val path: String, val vid: Int, val pi
         fun candidate(storage: Boolean, android: Boolean, vendorInterface: Boolean, vid: Int) =
             !storage && (android || vendorInterface && (vid == 0x22d9 || vid == 0x04e8))
 
+        fun storageOnly(d: UsbDevice) = if (d.interfaceCount == 0) d.deviceClass == 8
+                else (0 until d.interfaceCount).all { d.getInterface(it).interfaceClass == 8 }
+
         fun identify(d: UsbDevice): UsbPhone? {
             val key = UsbPhone(d.deviceId, d.deviceName, d.vendorId, d.productId)
             if (key.accessory) return key
-            val storage = if (d.interfaceCount == 0) d.deviceClass == 8
-                else (0 until d.interfaceCount).all { d.getInterface(it).interfaceClass == 8 }
+            val storage = storageOnly(d)
             if (storage) return null
             val phoneInterface = UsbDeviceCompat.isAndroidDevice(d)
             val vendorInterface = (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == 255 }

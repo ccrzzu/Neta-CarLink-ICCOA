@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
 import android.util.Log;
-import android.view.Surface;
 import com.ucar.vehiclesdk.IAppSurfaceStateListener;
 
 import com.share.connect.WifiOwnerConfig;
@@ -52,6 +51,9 @@ import java.util.Random;
 public class IccoaManager {
 
     private static final String TAG = "MiAuto/ICCOA";
+    /** One shared portrait geometry for fusion window and mirror output. */
+    public static final int SMALL_WINDOW_DISPLAY_WIDTH = 1280;
+    public static final int SMALL_WINDOW_DISPLAY_HEIGHT = 2816;
 
     // ---- 连接状态（ICarConnectListener#onConnectStateChanged 的 state 参数）----
 
@@ -72,6 +74,7 @@ public class IccoaManager {
 
     /** 事件回调。由 UI / 导航桥接实现。 */
     public interface Listener {
+        default boolean usbScanAllowed() { return false; }
         void onLog(String msg);
 
         /**
@@ -93,11 +96,20 @@ public class IccoaManager {
         default void onMusic(UCarCommon.MusicInfo info) { }
     }
 
+    /** Unified 1.7 display state for classic, fusion full/window and mirror output. */
+    public interface DisplayListener {
+        void onDisplayState(long epoch, String phoneId, int appId, boolean show,
+                            int width, int height, String state,
+                            String displayMode, boolean allowedSwitchMode);
+        void onDisplayReset();
+    }
+
     private final Context appCtx;
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private UCarAdapter adapter = null;
+    private DisplayListener displayListener;
     private final LinkGuard guard = new LinkGuard();
     private android.os.PowerManager.WakeLock sessionLock;
     private UsbPhone trackedUsb;
@@ -194,10 +206,30 @@ public class IccoaManager {
                 + " ending=" + guard.ending + " negotiating=" + guard.negotiating + " removed=" + unplugged);
     }
 
+    private final com.andrerinas.openheadunit.connection.SdkUsbForwarder usbForwarder =
+            new com.andrerinas.openheadunit.connection.SdkUsbForwarder();
+
+    public void usbAuthorized() {
+        if (!sdkReady || unplugged || guard.paused || sessionActive || castStarted
+                || pendingDisconnect != null || trackedUsb == null) return;
+        if (!detectionEnabled) doAdvertise();
+        else forwardUsbIfReady();
+    }
+
+    public void forwardUsbIfReady() {
+        if (!sdkReady || !detectionEnabled || guard.paused || unplugged
+                || sessionActive || castStarted || trackedUsb == null) return;
+        usbForwarder.forward(appCtx, trackedUsb);
+    }
+
     public void usbAttached(UsbPhone phone) {
         boolean aoa = phone.getAccessory();
         traceUsb("attach id=" + phone.getId() + " aoa=" + aoa);
-        if (phone.equals(trackedUsb) && !unplugged) return;
+        if (phone.equals(trackedUsb) && !unplugged) {
+            if (!detectionEnabled && listener.usbScanAllowed()) usbAuthorized();
+            else forwardUsbIfReady();
+            return;
+        }
         if (awaitingAccessory && !aoa) {
             main.removeCallbacks(negotiationTimeout);
             guard.negotiating = false;
@@ -217,12 +249,14 @@ public class IccoaManager {
             traceUsb("resume disabled USB detection");
             doAdvertise();
         }
+        forwardUsbIfReady();
         if (watchReplug && !ENABLE_WIRELESS) scheduleReAdvertise(UsbRefreshGate.Trigger.REPLUG);
     }
 
     public void usbDetached(UsbPhone phone) {
         if (!phone.equals(trackedUsb) || unplugged) return;
         int id = phone.getId();
+        usbForwarder.reset();
         traceUsb("detach id=" + id);
         linkChanged();
         awaitingAccessory = phone.possibleSwitch(sessionActive, guard.paused);
@@ -314,26 +348,10 @@ public class IccoaManager {
 
     public int getReportedRealDpi() { return reportedRealDpi; }
     public void projectionState(String value) { projection = value; }
-    private final VideoRebindGate videoGate = new VideoRebindGate();
 
     public boolean videoLinkStable() {
         return sdkReady && adapter != null && !videoStop.waiting(now()) && guard.canRecoverVideo(sessionActive, unplugged,
                 pendingDisconnect != null, retryPending);
-    }
-
-    public long videoRetryDelay() { return videoGate.delay(now()); }
-
-    public boolean retryVideo(Surface output, int width, int height, long epoch, int generation) {
-        long time = now();
-        if (epoch != getSessionEpoch() || generation != castGeneration || output != surface
-                || !output.isValid() || width <= 0 || height <= 0
-                || !videoGate.acquire(time, videoLinkStable())) return false;
-        boolean stopped = !castStarted;
-        log("Video rebind reason=" + (stopped ? "channel stopped" : "black frame"));
-        stats.retry(stopped, time);
-        detachSurface();
-        bindSurface(output, width, height, true);
-        return true;
     }
 
     public void notePictureConfirmed() {
@@ -346,7 +364,7 @@ public class IccoaManager {
     public void noteAction(String action) { lastAction = action; }
 
     private String snapshot() {
-        return "投屏页=" + projection + " Surface=" + (surface != null && surface.isValid())
+        return "投屏页=" + projection + " SurfaceProvider=" + (windowProvider != null)
                 + " 视频输出=" + castStarted + " CPU锁=" + (sessionLock != null && sessionLock.isHeld())
                 + " " + lockSummary() + " USB拔出事件=" + unplugged + " 音乐播放=" + playing + " 焦点事件=" + audioFocus + " " + recovery
                 + " 最近操作=" + lastAction;
@@ -398,8 +416,11 @@ public class IccoaManager {
         sessionActive = false;
         sessionEpoch.incrementAndGet();
         castStarted = false;
-        castSurface = null;
+        castWindowProvider = null;
         lastPinCode = null;
+        displayPhoneId = null;
+        displayAppId = -1;
+        if (displayListener != null) displayListener.onDisplayReset();
     }
 
     private void pauseDiscovery() {
@@ -410,12 +431,7 @@ public class IccoaManager {
         if (adapter != null) safe("pause USB", () -> adapter.enableUsbDeviceDetection(false));
     }
 
-    private Surface surface = null;
-    // Keep measured dimensions across reconnects while the TextureView survives.
-    private int surfaceWidth, surfaceHeight;
-
-    /** 已经交给 SDK 的那块 Surface。与 {@link #surface} 不同即意味着「换了一块，必须重绑」。 */
-    private volatile Surface castSurface = null;
+    private volatile Object castWindowProvider = null;
     private int castGeneration;
     private boolean frameReady;
     private final java.util.concurrent.atomic.AtomicLong sessionEpoch = new java.util.concurrent.atomic.AtomicLong();
@@ -426,10 +442,6 @@ public class IccoaManager {
     public boolean isCasting() { return castStarted; }
     public boolean isFrameReady() { return castStarted && frameReady; }
     public int getCastGeneration() { return castGeneration; }
-
-    /** {@link #tryStartCast()} 的重试预算（×500ms = 最长 10 秒）。 */
-    private static final int CAST_RETRY_MAX = 20;
-    private int castRetry = 0;
 
     // ---- 状态机 ----
     private volatile boolean sdkInitialized = false;
@@ -488,6 +500,7 @@ public class IccoaManager {
             traceUsb("defer AOA fallback sdkRecoveryAt=" + activity + " waitMs=" + wait);
             return;
         }
+        if (!listener.usbScanAllowed()) return;
         if (!refreshGate.takeRetry(trackedUsbPresent())) {
             traceUsb("skip fallback " + reason + ": missing device or already retried");
             return;
@@ -577,6 +590,10 @@ public class IccoaManager {
         this.listener = listener;
     }
 
+    public void setDisplayListener(DisplayListener listener) {
+        displayListener = listener;
+    }
+
     /**
      * 灌入这块屏的真实画布（已按用户设置的屏幕方向归好序，见 {@link ScreenSizePolicy}）。
      *
@@ -591,6 +608,165 @@ public class IccoaManager {
     private volatile String rawModes = "等待协商";
     private volatile int commonModes = -1;
     private volatile int chosenMode;
+    private volatile String displayDetails = "";
+    private int decoderLoggedGeneration = -1;
+
+    public void recordMirrorDecoder(int generation, String sample) {
+        if (chosenMode != ProjectionMode.MIRROR_BIT || generation != castGeneration
+                || decoderLoggedGeneration == generation || !castStarted) return;
+        decoderLoggedGeneration = generation;
+        log("Mirror decoder epoch=" + getSessionEpoch() + " cast=" + generation
+                + " " + sample.replace('\n', ' '));
+    }
+
+    public int getChosenMode() { return chosenMode; }
+
+    private String mirrorPhone;
+    private long mirrorRequested = -1;
+
+    // The reference window uses app 10 for mirror, with default orientation disabled.
+    // Limit this compatibility request to the current session and real page resumes.
+    private void requestMirror(long epoch) {
+        if (!isMirrorOutput() || mirrorPhone == null || !sessionActive
+                || isEnding() || epoch != getSessionEpoch() || epoch != negotiationEpoch
+                || guard.foreign(mirrorPhone) || mirrorRequested == epoch) return;
+        mirrorRequested = epoch;
+        try {
+            boolean sent = adapter.startApp(mirrorPhone, 10, false);
+            log("Mirror request epoch=" + epoch + " app=10 sent=" + sent);
+        } catch (RuntimeException failure) {
+            log("Mirror request failed " + failure);
+        }
+    }
+
+    public boolean isMirrorOutput() { return chosenMode == ProjectionMode.MIRROR_BIT; }
+
+    private Object windowProvider;
+    private int windowWidth, windowHeight;
+
+    public void attachWindow(Object provider, int width, int height) {
+        bindWindow(provider, width, height, false);
+    }
+
+    /** Recreate the provider cast even when provider and dimensions are unchanged. */
+    public void forceAttachWindow(Object provider, int width, int height) {
+        bindWindow(provider, width, height, true);
+    }
+
+    private void bindWindow(Object provider, int width, int height, boolean force) {
+        if (provider == null || width <= 0 || height <= 0) return;
+        boolean changed = windowProvider != provider || windowWidth != width || windowHeight != height;
+        windowProvider = provider;
+        windowWidth = width;
+        windowHeight = height;
+        if (castStarted && castWindowProvider == provider && !changed && !force) return;
+        if (castStarted) {
+            // The reference APK forces a fresh startCast after every surface size change.
+            // Keeping the old session leaves SurfaceControl rotation and UIBC dimensions stale.
+            log((force ? "SurfaceProvider lifecycle -> restart cast size="
+                    : "SurfaceProvider resize -> restart cast size=") + width + "x" + height);
+            pauseCastQuietly();
+            castStarted = false;
+            castWindowProvider = null;
+            frameReady = false;
+            ++castGeneration;
+        }
+        tryStartCast(false);
+    }
+
+    public void detachWindow(Object provider) {
+        if (windowProvider == provider) {
+            windowProvider = null;
+            windowWidth = windowHeight = 0;
+        }
+        if (castWindowProvider == provider) {
+            if (castStarted) pauseCastQuietly();
+            castStarted = false;
+            castWindowProvider = null;
+            frameReady = false;
+            ++castGeneration;
+        }
+    }
+
+    /** Surface was destroyed while moving the single SDK view between Activity and overlay. */
+    public void onDisplaySurfaceDestroyed(Object provider) {
+        if (windowProvider != provider && castWindowProvider != provider) return;
+        if (castStarted) pauseCastQuietly();
+        castStarted = false;
+        castWindowProvider = null;
+        frameReady = false;
+        ++castGeneration;
+    }
+
+    private boolean startWindowCast(Object output, int width, int height,
+                                    IAppSurfaceStateListener listener)
+            throws ReflectiveOperationException {
+        // 1.7 only accepts SurfaceProvider for window and mirror output.
+        Class<?> provider = Class.forName("com.ucar.vehiclesdk.SurfaceProvider");
+        if (output == null || !provider.isInstance(output)) {
+            throw new IllegalStateException("UCarGLSurfaceView SurfaceProvider unavailable");
+        }
+        return (Boolean) UCarAdapter.class.getMethod("startCast", provider, int.class,
+                int.class, IAppSurfaceStateListener.class)
+                .invoke(adapter, output, width, height, listener);
+    }
+
+    public boolean resumeApp(String phoneId, int appId) {
+        if (adapter == null || phoneId == null) return false;
+        try {
+            boolean ok = adapter.resumeApp(phoneId, appId);
+            log("resumeApp id=" + appId + " sent=" + ok);
+            return ok;
+        } catch (RuntimeException | LinkageError error) {
+            log("resumeApp failed " + error);
+            return false;
+        }
+    }
+
+    public boolean changeAppDisplayMode(String phoneId, int appId) {
+        if (adapter == null || phoneId == null) return false;
+        try {
+            boolean ok = (Boolean) UCarAdapter.class
+                    .getMethod("changeAppDisplayMode", String.class, int.class)
+                    .invoke(adapter, phoneId, appId);
+            log("changeAppDisplayMode id=" + appId + " sent=" + ok);
+            return ok;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            log("changeAppDisplayMode failed " + error);
+            return false;
+        }
+    }
+
+    public boolean stopApp(String phoneId, int appId) {
+        if (adapter == null || phoneId == null || appId < 0) return false;
+        try {
+            boolean ok = adapter.stopApp(phoneId, appId);
+            log("stopApp id=" + appId + " sent=" + ok);
+            return ok;
+        } catch (RuntimeException | LinkageError error) {
+            log("stopApp failed " + error);
+            return false;
+        }
+    }
+
+    public boolean stopCurrentDisplayApp() {
+        return stopApp(displayPhoneId, displayAppId);
+    }
+
+    public boolean minimizeApp() {
+        if (adapter == null) return false;
+        try {
+            boolean ok = (Boolean) UCarAdapter.class.getMethod("minimizeApp").invoke(adapter);
+            log("minimizeApp sent=" + ok);
+            return ok;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            log("minimizeApp failed " + error);
+            return false;
+        }
+    }
+
+    private String displayPhoneId;
+    private int displayAppId = -1;
     private volatile long negotiationEpoch = -1;
 
     private ProjectionMode savedMode() {
@@ -615,7 +791,7 @@ public class IccoaManager {
         ProjectionMode mode = configuredMode;
         String status = !sdkReady ? "待初始化" : saved == mode ? "已生效" : "待 USB 空闲后生效";
         String result = commonModes < 0 ? "等待协商" : ProjectionMode.Companion.describe(chosenMode);
-        if (chosenMode == 1 && mode.getPreferred() != 1) result += "（双方未协商出所选融合模式，已回退）";
+        if (chosenMode == 1 && mode.getPreferred() != 1) result += "（未协商出" + mode.getLabel() + "，已回退经典投屏）";
         boolean previous = commonModes >= 0 && negotiationEpoch != getSessionEpoch();
         String capability = mode.capability(commonModes);
         FusionState apps = fusion.getState().getValue();
@@ -625,7 +801,8 @@ public class IccoaManager {
                 + (previous ? "\n以下为上次协商结果" : "")
                 + "\nSDK 原始回调  " + rawModes
                 + "\n双方共同能力  " + (commonModes < 0 ? "等待协商" : ProjectionMode.Companion.describe(commonModes))
-                + "\n融合能力  " + capability + "\n协商选择  " + result
+                + "\n能力检测  " + capability + "\n协商选择  " + result
+                + (displayDetails.isEmpty() ? "" : "\n应用显示  " + displayDetails)
                 + (apps.getEnabled() ? "\n手机应用  " + apps.getApps().size() + " 个 · 图标 " + apps.getIcons().size() + " 个 · " + apps.getStatus()
                     + "\n融合画面  " + (isFrameReady() ? "Surface 已就绪" : isCasting() ? "等待 Surface 确认" : "未绑定")
                     + " · 触摸按下已发送 " + fusionTouchSent + " 次，失败 " + fusionTouchFailed + " 次" : "");
@@ -719,61 +896,6 @@ public class IccoaManager {
 
     public String getLastPinCode() { return lastPinCode; }
 
-    /**
-     * Surface 就绪 / 变化（Activity 的 surfaceCreated / surfaceChanged 回调里调用）。
-     *
-     * <p><b>换 Surface 必须先让 SDK 停手。</b> {@code startCast} 一旦成功，SDK 就会持续往
-     * 那块 BufferQueue 写帧；投屏页退出、窗口重建都会销毁旧 Surface，此时若只是「把新
-     * Surface 传进来」而不复位状态，{@code tryStartCast()} 会因为 {@code castStarted} 仍为
-     * true 直接返回，SDK 继续往已废弃的队列里解码 —— 报 {@code BufferQueue has been
-     * abandoned / -19}，画面永久黑掉而声音还在。
-     */
-    public void setSurface(Surface s, int width, int height) {
-        bindSurface(s, width, height, false);
-    }
-
-    private void bindSurface(Surface s, int width, int height, boolean automatic) {
-        if (width <= 0 || height <= 0) return;
-        if (s == castSurface && castStarted) {
-            // A resize keeps the negotiated decoder target and the same BufferQueue.
-            surfaceWidth = width;
-            surfaceHeight = height;
-            return;
-        }
-        surfaceWidth = width;
-        surfaceHeight = height;
-        if (castStarted) {
-            log("Surface 变更 → 先 pauseCast()，再绑定新 Surface");
-            pauseCastQuietly();
-            castStarted = false;
-            castSurface = null;
-        }
-        this.surface = s;
-        castRetry = 0;          // 新 Surface 到位，重试预算重置
-        tryStartCast(automatic);
-    }
-
-    /**
-     * Surface 被销毁（Activity 的 {@code surfaceDestroyed}）。
-     *
-     * <p>不主动停手的后果见 {@link #setSurface(Surface, int, int)}：SDK 会对废弃的 BufferQueue 解码并
-     * 报致命 -19，之后同一会话再也恢复不了画面。
-     */
-    public void onSurfaceDestroyed() {
-        stats.cancelTiming();
-        detachSurface();
-    }
-
-    private void detachSurface() {
-        ++castGeneration;
-        frameReady = false;
-        log("本地暂停投屏，等待前台 Surface");
-        if (castStarted) pauseCastQuietly();
-        castStarted = false;
-        castSurface = null;
-        surface = null;
-    }
-
     private void pauseCastQuietly() {
         if (adapter == null) return;
         try { adapter.pauseCast(false); } catch (Throwable t) { log("pauseCast 异常: " + t); }
@@ -806,7 +928,7 @@ public class IccoaManager {
         }
         try {
             adapter = UCarAdapter.getInstance();
-            connectListener = new ConnectionCallbacks();
+            connectListener = newConnectListener();
             adapter.registerCarConnectListener(connectListener);
             adapter.registerPhoneDataListener(phoneDataListener);
         } catch (Throwable t) {
@@ -830,9 +952,10 @@ public class IccoaManager {
      */
     private void registerAdditionalUsbPhoneVendors() {
         try {
+            // The injected 1.7 DEX keeps the same AOAHostSetup class/field names as main.
             Class<?> setupClass = Class.forName("com.ucar.connect.aoa.AOAHostSetup");
-            java.lang.reflect.Field vendorsField = setupClass.getDeclaredField(
-                    "PHONE_VENDOR_ID_TO_MANUFACTURE_NAME");
+            java.lang.reflect.Field vendorsField =
+                    setupClass.getDeclaredField("PHONE_VENDOR_ID_TO_MANUFACTURE_NAME");
             vendorsField.setAccessible(true);
             Object value = vendorsField.get(null);
             if (value instanceof java.util.Map) {
@@ -913,6 +1036,7 @@ public class IccoaManager {
     }
 
     private void initSdk(UCarConfig config) {
+        usbForwarder.reset();
         int ticket = guard.beginInit();
         initTimeout = () -> finishInit(ticket, false, -1);
         main.postDelayed(initTimeout, 15000);
@@ -966,11 +1090,11 @@ public class IccoaManager {
             sessionActive = false;
             sessionEpoch.incrementAndGet();
             castStarted = false;
-            castSurface = null;
+            castWindowProvider = null;
             return;
         }
         try {
-            if (connectListener == null) connectListener = new ConnectionCallbacks();
+            if (connectListener == null) connectListener = newConnectListener();
             adapter.registerCarConnectListener(connectListener);
             adapter.registerPhoneDataListener(phoneDataListener);
         } catch (Throwable t) {
@@ -979,8 +1103,7 @@ public class IccoaManager {
         try { adapter.stopAdvertise(); } catch (Throwable t) { log("stopAdvertise(重播前) 异常: " + t); }
         sdkReady = true;
         castStarted = false;
-        castSurface = null;
-        castRetry = 0;
+        castWindowProvider = null;
         lastPinCode = null;
         sessionActive = false;
         sessionEpoch.incrementAndGet();
@@ -1057,10 +1180,15 @@ public class IccoaManager {
             traceUsb("skip scan: link busy or suspended");
             return;
         }
+        if (!listener.usbScanAllowed()) {
+            traceUsb("defer scan until authorized phone is present");
+            return;
+        }
         mix = option("mixPrompts");
         try {
             adapter.enableUsbDeviceDetection(true);
             detectionEnabled = true;
+            forwardUsbIfReady();
             refreshGate.sent(now());
             log("✓ enableUsbDeviceDetection(true) 已开启（USB 检测就绪）");
         } catch (Throwable t) {
@@ -1075,59 +1203,57 @@ public class IccoaManager {
         tryStartCast();
     }
 
-    /**
-     * 尝试起投。
-     *
-     * <p>重试有上限：停车待机页没有 Surface，无上限重试会变成一个永不停止的 500ms 定时器
-     * （待机页常驻，等于白耗电）。Surface 稍后就绪的常见情形由 {@link #setSurface} 兜底，
-     * 这里的十秒预算只用于「Surface 已设但尚未 valid」的短暂窗口。
-     */
+    /** Start or restart the single 1.7 SurfaceProvider output. */
     private void tryStartCast() { tryStartCast(false); }
 
     private void tryStartCast(boolean automatic) {
         if (!sdkReady || !sessionActive || isEnding() || castStarted || adapter == null) return;
         if (videoStop.pending() && !videoLinkStable()) return;
-        Surface s = surface;
-        if (s == null) return;
-        if (!s.isValid()) {
-            if (castRetry < CAST_RETRY_MAX) {
-                castRetry++;
-                int ticket = castGeneration;
-                long epoch = getSessionEpoch();
-                main.postDelayed(() -> {
-                    if (ticket == castGeneration && epoch == getSessionEpoch() && s == surface) tryStartCast(automatic);
-                }, 500);
-            }
-            return;
+        startSdkWindowCast(automatic);
+    }
+
+    private void startSdkWindowCast(boolean automatic) {
+        Object output = windowProvider;
+        if (output == null || windowWidth <= 0 || windowHeight <= 0) return;
+        if (chosenMode == ProjectionMode.MIRROR_BIT) {
+            log("Mirror start epoch=" + getSessionEpoch() + " output=SurfaceProvider"
+                    + " size=" + windowWidth + "x" + windowHeight);
         }
-        castRetry = 0;
         videoStop.localAttempt();
-        final String size = surfaceWidth + "x" + surfaceHeight;
+        final String size = windowWidth + "x" + windowHeight;
         final int ticket = ++castGeneration;
         final long epoch = getSessionEpoch();
         frameReady = false;
         boolean ok;
         try {
-            ok = adapter.startCast(s, videoW, videoH, new IAppSurfaceStateListener() {
+            log("Video bind epoch=" + epoch + " cast=" + ticket + " mode=" + chosenMode
+                    + " output=SurfaceProvider"
+                    + " target=" + System.identityHashCode(output) + " size=" + size
+                    + " video=" + videoW + "x" + videoH + " recovery=" + automatic);
+            IAppSurfaceStateListener ready = new IAppSurfaceStateListener() {
                 @Override public void onSurfaceReady() {
                     main.post(() -> {
-                        if (ticket == castGeneration && epoch == getSessionEpoch() && castSurface == s && castStarted) {
+                        if (ticket == castGeneration && epoch == getSessionEpoch()
+                                && castWindowProvider == output && castStarted) {
                             frameReady = true;
                             log("SDK onSurfaceReady " + size);
                         }
                     });
                 }
-            });
-        } catch (RuntimeException failure) {
-            log("startCast failed on local output: " + failure);
+            };
+            ok = startWindowCast(output, windowWidth, windowHeight, ready);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            log("startCast failed on SurfaceProvider: " + failure
+                    + (failure.getCause() == null ? "" : " cause=" + failure.getCause()));
             ok = false;
         }
         if (ticket != castGeneration || epoch != getSessionEpoch() || !sessionActive) return;
         castStarted = ok;
-        castSurface = ok ? s : null;
-        log((ok ? "✓ " : "✗ ") + "startCast(" + videoW + "x" + videoH + ") = " + ok + " surface=" + size);
+        castWindowProvider = ok ? output : null;
+        log((ok ? "✓ " : "✗ ") + "startCast(" + size + ") = " + ok + " output=SurfaceProvider");
         if (ok) {
             stats.outputStarted(epoch, now(), automatic);
+            if (!automatic && isMirrorOutput()) requestMirror(epoch);
             main.post(() -> {
                 if (ticket == castGeneration && epoch == getSessionEpoch() && castStarted) {
                     stats.castReady(now());
@@ -1172,7 +1298,7 @@ public class IccoaManager {
     // SDK 回调
     // ==================================================================
 
-    private volatile ConnectionCallbacks connectListener;
+    private volatile ICarConnectListener connectListener;
 
     private Runnable pendingDisconnect;
 
@@ -1229,7 +1355,7 @@ public class IccoaManager {
                     // A local retry started output, but the SDK stopped it again.
                     castStarted = false;
                     frameReady = false;
-                    castSurface = null;
+                    castWindowProvider = null;
                     ++castGeneration;
                     return;
                 }
@@ -1238,7 +1364,7 @@ public class IccoaManager {
                 log(beforeStop);
                 castStarted = false;
                 frameReady = false;
-                castSurface = null;
+                castWindowProvider = null;
                 ++castGeneration;
                 if (pendingDisconnect != null) {
                     // A real DISCONNECTED callback preceded this channel stop.
@@ -1254,7 +1380,7 @@ public class IccoaManager {
                     cancelPendingDisconnect();
                     if (state == ST_WFD_READY) {
                         castStarted = false;
-                        castSurface = null;
+                        castWindowProvider = null;
                         ++castGeneration;
                     }
                 }
@@ -1276,7 +1402,9 @@ public class IccoaManager {
                 }
                 sessionActive = true;
                 if (negotiationEpoch == getSessionEpoch() && adapter != null) {
+                    mirrorPhone = isMirrorOutput() ? id : null;
                     fusion.connect(getSessionEpoch(), chosenMode, id, adapter);
+                    if (castStarted && isMirrorOutput()) requestMirror(getSessionEpoch());
                 }
                 if (audioEpoch != getSessionEpoch()) {
                     audioEpoch = getSessionEpoch();
@@ -1327,46 +1455,82 @@ public class IccoaManager {
         notifyState(state, parameter);
     }
 
-    private final class ConnectionCallbacks implements ICarConnectListener {
-        @Override public void onPinCode(String pinCode, String carDeviceName) {
+    // Bind against the runtime interface: 1.7 adds a boolean to onPinCode and MIRROR_WINDOW_CAST.
+    private ICarConnectListener newConnectListener() {
+        final ConnectionCallbacks callbacks = new ConnectionCallbacks();
+        return (ICarConnectListener) java.lang.reflect.Proxy.newProxyInstance(
+                ICarConnectListener.class.getClassLoader(), new Class<?>[]{ICarConnectListener.class},
+                (source, method, args) -> {
+                    switch (method.getName()) {
+                        case "equals": return source == args[0];
+                        case "hashCode": return System.identityHashCode(source);
+                        case "toString": return "MiAutoConnectListener";
+                        case "onConnectStateChanged":
+                            callbacks.onConnectStateChanged(source, (String) args[0],
+                                    (Integer) args[1], (Integer) args[2]);
+                            return null;
+                        case "onConnectingProgress":
+                            callbacks.onConnectingProgress(source, (String) args[0], (Integer) args[1]);
+                            return null;
+                        case "onPinCode":
+                            callbacks.onPinCode(source, (String) args[0], (String) args[1],
+                                    args.length >= 3 && Boolean.TRUE.equals(args[2]));
+                            return null;
+                        case "onReconfigureWifiInfo":
+                            callbacks.onReconfigureWifiInfo((WifiOwnerConfig) args[0]);
+                            return null;
+                        case "onRethinkBluetoothConnect":
+                            callbacks.onRethinkBluetoothConnect(Boolean.TRUE.equals(args[0]));
+                            return null;
+                        case "onSelectWorkMode":
+                            return callbacks.onSelectWorkMode(source, (String) args[0],
+                                    (UCarCommon.WorkMode) args[1]);
+                        default:
+                            log("SDK connect callback " + method.getName());
+                            return null;
+                    }
+                });
+    }
+
+    private final class ConnectionCallbacks {
+        public void onPinCode(Object source, String pinCode, String carDeviceName, boolean mustShow) {
             main.post(() -> {
-                if (this != connectListener || sessionActive || guard.paused || unplugged) return;
+                if (source != connectListener || sessionActive || guard.paused || unplugged) return;
                 if (!guard.negotiating || !java.util.Objects.equals(lastPinCode, pinCode)) pairing();
                 lastPinCode = pinCode;
+                log("onPinCode mustShow=" + mustShow);
                 listener.onPinCode(pinCode, carDeviceName);
             });
         }
 
-        @Override public void onConnectStateChanged(String deviceID, int state, int parameter) {
+        public void onConnectStateChanged(Object source, String deviceID, int state, int parameter) {
             main.post(() -> {
-                if (this == connectListener) handleState(deviceID, state, parameter);
+                if (source == connectListener) handleState(deviceID, state, parameter);
             });
         }
 
-        @Override public void onConnectingProgress(String phoneId, int progress) {
+        public void onConnectingProgress(Object source, String phoneId, int progress) {
             main.post(() -> {
-                if (this == connectListener && !sessionActive && !guard.paused && !unplugged
+                if (source == connectListener && !sessionActive && !guard.paused && !unplugged
                         && refreshGate.advanced(progress)) pairing();
             });
         }
 
-        @Override
         public void onReconfigureWifiInfo(WifiOwnerConfig config) {
             log("onReconfigureWifiInfo ssid=" + (config == null ? "?" : config.getSsid()));
         }
 
-        @Override
         public void onRethinkBluetoothConnect(boolean rethink) {
             log("onRethinkBluetoothConnect=" + rethink);
         }
 
-        @Override
-        public UCarCommon.WorkMode onSelectWorkMode(String deviceID, UCarCommon.WorkMode supported) {
-            if (this != connectListener) return UCarCommon.WorkMode.NONE;
+        public UCarCommon.WorkMode onSelectWorkMode(Object source, String deviceID, UCarCommon.WorkMode supported) {
+            if (source != connectListener) return UCarCommon.WorkMode.NONE;
             long epoch = getSessionEpoch();
             ProjectionMode mode = configuredMode;
             int common = 0;
             if (supported != null) {
+                common |= supported.toInt() & ProjectionMode.MIRROR_BIT;
                 if (supported.isSupportNormalCast()) common |= ProjectionMode.NORMAL;
                 if (supported.isSupportAppFullScreenCast()) common |= ProjectionMode.FULL_APP;
                 if (supported.isSupportAppWindowCast()) common |= ProjectionMode.WINDOW_APP;
@@ -1377,19 +1541,37 @@ public class IccoaManager {
             common &= mode.getAdvertised();
             int selection = mode.choose(common);
             commonModes = common;
+            mirrorPhone = null;
+            displayDetails = "";
             chosenMode = selection;
             negotiationEpoch = epoch;
             log("onSelectWorkMode epoch=" + negotiationEpoch + " request=" + mode
                     + " raw=" + rawModes + " advertised=" + mode.getAdvertised() + " common=" + common
-                    + " chosen=" + ProjectionMode.Companion.describe(selection));
+                    + " chosen=" + ProjectionMode.Companion.describe(selection)
+                    + (selection == ProjectionMode.NORMAL && mode != ProjectionMode.CLASSIC
+                        ? " fallback=preferred_mode_unavailable" : ""));
             switch (selection) {
+                case ProjectionMode.MIRROR_BIT:
+                    try {
+                        return (UCarCommon.WorkMode) UCarCommon.WorkMode.class
+                                .getField("MIRROR_WINDOW_CAST").get(null);
+                    } catch (ReflectiveOperationException | RuntimeException missing) {
+                        try {
+                            return (UCarCommon.WorkMode) UCarCommon.WorkMode.class
+                                    .getMethod("fromInt", int.class).invoke(null, ProjectionMode.MIRROR_BIT);
+                        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                            chosenMode = 0;
+                            log("Mirror API unavailable");
+                            return UCarCommon.WorkMode.NONE;
+                        }
+                    }
                 case ProjectionMode.NORMAL: return UCarCommon.WorkMode.NORMAL_CAST;
                 case ProjectionMode.FULL_APP: return UCarCommon.WorkMode.APP_FULLSCREEN_CAST;
                 case ProjectionMode.WINDOW_APP: return UCarCommon.WorkMode.APP_WINDOW_CAST;
                 default: return UCarCommon.WorkMode.NONE;
             }
         }
-    };
+    }
 
     private AudioRecovery recovery = new AudioRecovery();
     private volatile boolean mix = true;
@@ -1431,7 +1613,7 @@ public class IccoaManager {
         }
     };
 
-    private final IPhoneDataListener phoneDataListener = new IPhoneDataListener() {
+    private final class PhoneCallbacks implements IPhoneDataListener {
         @Override
         public void onNavigationInfoReceived(String phoneId, UCarCommon.NavigationInfo info) {
             long session = getSessionEpoch();
@@ -1516,7 +1698,7 @@ public class IccoaManager {
         public void onAppStateChanged(String phoneId, int appId, boolean show,
                                       int width, int height, UCarCommon.AppState appState) {
             long epoch = getSessionEpoch();
-            main.post(() -> fusion.changed(epoch, phoneId, appId, show, width, height, String.valueOf(appState)));
+            main.post(() -> fusion.changed(epoch, phoneId, appId, show, width, height, String.valueOf(appState), null));
         }
 
         @Override
@@ -1570,20 +1752,18 @@ public class IccoaManager {
                     .setUsage(usage)
                     .setContentType(contentType)
                     .build();
-            // 真实 icar-sdk.dex 的 UCarCommon.AudioAttributes 只有带参构造器（无无参构造器），
-            // 必须通过反射构造真实实例，否则运行时抛 NoSuchMethodError 被 SDK 吞掉并回退默认流。
             try {
-                java.lang.reflect.Constructor<UCarCommon.AudioAttributes> ctor =
-                        UCarCommon.AudioAttributes.class.getConstructor(
-                                android.media.AudioAttributes.class,
-                                android.media.AudioAttributes.class,
-                                int.class,
-                                int.class);
                 // Android exempts speech focus owners from automatic ducking. Keep playback MUSIC.
                 android.media.AudioAttributes focusAttrs = mix && type == UCarCommon.AudioType.STREAM_CAST_MUSIC
                         ? new android.media.AudioAttributes.Builder(attrs)
                             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build() : attrs;
-                UCarCommon.AudioAttributes built = ctor.newInstance(attrs, focusAttrs, focusGain, streamType);
+                Class<android.media.AudioAttributes> attr = android.media.AudioAttributes.class;
+                UCarCommon.AudioAttributes built = UCarCommon.AudioAttributes.class
+                        .getConstructor(attr, attr, int.class, int.class,
+                                boolean.class, boolean.class)
+                        .newInstance(attrs, focusAttrs, focusGain, streamType,
+                                usage == android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION,
+                                type == UCarCommon.AudioType.STREAM_AI_ASSISTANT);
                 log("getAudioAttributesByType " + type + " -> usage=" + usage + " focusUsage=" + focusAttrs.getUsage() + " focusContent=" + focusAttrs.getContentType() + " focusGain=" + focusGain + " stream=" + streamType);
                 return built;
             } catch (Throwable t) {
@@ -1593,12 +1773,117 @@ public class IccoaManager {
         }
     };
 
+    private final PhoneCallbacks callbacks = new PhoneCallbacks();
+
+    private void handleAppStateChanged(Object[] args) {
+        long epoch = getSessionEpoch();
+        final String phoneId = (String) args[0];
+        final int appId = (Integer) args[1];
+        final boolean show = (Boolean) args[2];
+        final int width = (Integer) args[3];
+        final int height = (Integer) args[4];
+        final Object state = args[5];
+        final Object display = args[6];
+        final boolean allowedSwitch = args.length >= 8 && Boolean.TRUE.equals(args[7]);
+        final String displayName = display instanceof Enum
+                ? ((Enum<?>) display).name() : String.valueOf(display);
+        final String detail = displayName + " · " + width + "×" + height
+                + " · " + state + " · show=" + show;
+        log("DisplayMode epoch=" + epoch + " app=" + appId + " " + detail + " switch=" + allowedSwitch);
+        main.post(() -> {
+            if (epoch != getSessionEpoch()) return;
+            if (sessionActive) displayDetails = detail;
+            displayPhoneId = phoneId;
+            displayAppId = show ? appId : (displayAppId == appId ? -1 : displayAppId);
+            String stateName = state instanceof Enum ? ((Enum<?>) state).name() : String.valueOf(state);
+            if (displayListener != null) {
+                displayListener.onDisplayState(epoch, phoneId, appId, show, width, height,
+                        stateName, displayName, allowedSwitch);
+            }
+            if (chosenMode == ProjectionMode.FULL_APP || chosenMode == ProjectionMode.WINDOW_APP) {
+                fusion.changed(epoch, phoneId, appId, show, width, height,
+                        stateName, displayName);
+            }
+        });
+    }
+
+    // Bind against the actual runtime interface. The compile-only jar declares the 1.5 callbacks.
+    private final IPhoneDataListener phoneDataListener =
+            (IPhoneDataListener) java.lang.reflect.Proxy.newProxyInstance(
+                    IPhoneDataListener.class.getClassLoader(), new Class<?>[]{IPhoneDataListener.class},
+                    (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "equals": return proxy == args[0];
+                            case "hashCode": return System.identityHashCode(proxy);
+                            case "toString": return "MiAutoPhoneListener";
+                            case "getAudioAttributesByType":
+                                return callbacks.getAudioAttributesByType((UCarCommon.AudioType) args[0]);
+                            case "onAppListStateChanged":
+                                callbacks.onAppListStateChanged((String) args[0], (List) args[1],
+                                        (UCarCommon.AppListState) args[2]);
+                                return null;
+                            case "onAudioFocusChanged":
+                                callbacks.onAudioFocusChanged((UCarCommon.AudioType) args[0], (Integer) args[1]);
+                                return null;
+                            case "onCallInfoReceived":
+                                callbacks.onCallInfoReceived((String) args[0], (UCarCommon.CallInfo) args[1]);
+                                return null;
+                            case "onMusicInfoReceived":
+                                callbacks.onMusicInfoReceived((String) args[0], (UCarCommon.MusicInfo) args[1]);
+                                return null;
+                            case "onNavigationInfoReceived":
+                                callbacks.onNavigationInfoReceived((String) args[0],
+                                        (UCarCommon.NavigationInfo) args[1]);
+                                return null;
+                            case "onNotificationAdded":
+                            case "onNotificationRemoved":
+                                log("SDK " + method.getName());
+                                return null;
+                            case "onPOIReceived":
+                                callbacks.onPOIReceived((String) args[0], (UCarCommon.POIAddress) args[1]);
+                                return null;
+                            case "onPhoneStateInfoReceived":
+                                callbacks.onPhoneStateInfoReceived((String) args[0],
+                                        (UCarCommon.PhoneStateInfo) args[1]);
+                                return null;
+                            case "onAppStateChanged":
+                                handleAppStateChanged(args);
+                                return null;
+                            default:
+                                log("SDK phone callback " + method.getName());
+                                return null;
+                        }
+                    });
+
     private void audioTrace(String event) {
         if (event.startsWith("phonePlayback") || event.startsWith("sdkFocus"))
             CastTrace.audio(appCtx, getSessionEpoch(), event.split(" ")[0]);
         log("AudioTrace t=" + android.os.SystemClock.elapsedRealtime()
                 + " epoch=" + getSessionEpoch() + " " + event
                 + " playing=" + playing + " focus=" + audioFocus);
+    }
+
+    /** Home/Back buttons on the floating projection window. Does not touch audio focus. */
+    public boolean sendWindowKey(UCarCommon.KeyCodeType keyCode) {
+        final UCarAdapter current = adapter;
+        if (current == null || keyCode == null) return false;
+        try {
+            boolean down = current.sendKeyEvent(
+                    UCarCommon.KeyEventActionType.KEY_EVENT_ACTION_DOWN, keyCode, 0);
+            main.post(() -> {
+                try {
+                    current.sendKeyEvent(
+                            UCarCommon.KeyEventActionType.KEY_EVENT_ACTION_UP, keyCode, 0);
+                } catch (Throwable t) {
+                    log("sendWindowKey up failed: " + t);
+                }
+            });
+            log("WindowKey " + keyCode + " down=" + down);
+            return down;
+        } catch (Throwable t) {
+            log("sendWindowKey failed: " + t);
+            return false;
+        }
     }
 
     public boolean sendMediaKey(UCarCommon.KeyCodeType keyCode) {
@@ -1623,38 +1908,67 @@ public class IccoaManager {
         }
     }
 
-    private java.lang.reflect.Constructor<UCarCommon.GPSInfo> gpsInfoCtor;
+    private java.lang.reflect.Constructor<?> gpsInfoCtor;
+    private boolean gpsCtorExact;
     private boolean gpsCtorFailed = false;
 
     /**
      * 将车机高精度 GPS 定位实时注入手机端 ICCOA CarLink（解决手机放在盖子里信号弱的问题）。
-     * 真实 icar-sdk.dex 构造器签名：(altitude, latitude, longitude, antennaState, pDop, speed, heading, satsUsed, satsVisible, timeStamp)
+     * 1.7 使用 13 参数构造器（含精确速度/航向与精度），旧 SDK 回退 10 参数整型构造器。
      */
     public boolean sendGpsLocation(android.location.Location loc) {
         UCarAdapter a = adapter;
         if (a == null || !sessionActive || loc == null || gpsCtorFailed) return false;
         try {
             if (gpsInfoCtor == null) {
-                gpsInfoCtor = UCarCommon.GPSInfo.class.getConstructor(
-                        double.class, double.class, double.class,
-                        int.class, int.class, int.class, int.class, int.class, int.class,
-                        long.class);
+                try {
+                    gpsInfoCtor = UCarCommon.GPSInfo.class.getConstructor(
+                            double.class, double.class, double.class,
+                            int.class, float.class, float.class, float.class,
+                            int.class, int.class, long.class,
+                            double.class, double.class, double.class);
+                    gpsCtorExact = true;
+                } catch (NoSuchMethodException older) {
+                    gpsInfoCtor = UCarCommon.GPSInfo.class.getConstructor(
+                            double.class, double.class, double.class,
+                            int.class, int.class, int.class, int.class, int.class, int.class,
+                            long.class);
+                    gpsCtorExact = false;
+                }
             }
             double alt = loc.hasAltitude() ? loc.getAltitude() : 0.0;
             double lat = loc.getLatitude();
             double lon = loc.getLongitude();
-            int speedKmh = loc.hasSpeed() ? Math.round(Math.max(0f, loc.getSpeed()) * 3.6f) : 0;
-            int heading = loc.hasBearing() ? Math.round(loc.getBearing()) : 0;
             long ts = loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis();
-            UCarCommon.GPSInfo info = gpsInfoCtor.newInstance(
-                    alt, lat, lon,
-                    1,   // antennaState: 1 = normal
-                    1,   // pDop
-                    speedKmh,
-                    heading,
-                    12,  // satsUsed
-                    16,  // satsVisible
-                    ts);
+            UCarCommon.GPSInfo info;
+            if (gpsCtorExact) {
+                float speedKmh = loc.hasSpeed() ? Math.max(0f, loc.getSpeed()) * 3.6f : 0f;
+                float heading = loc.hasBearing() ? loc.getBearing() : 0f;
+                info = (UCarCommon.GPSInfo) gpsInfoCtor.newInstance(
+                        alt, lat, lon,
+                        1,     // antennaState: 1 = normal
+                        1f,    // exactPDop
+                        speedKmh,
+                        heading,
+                        12,    // satsUsed
+                        16,    // satsVisible
+                        ts,
+                        loc.hasAccuracy() ? (double) loc.getAccuracy() : 0.0,
+                        0.0,
+                        0.0);
+            } else {
+                int speedKmh = loc.hasSpeed() ? Math.round(Math.max(0f, loc.getSpeed()) * 3.6f) : 0;
+                int heading = loc.hasBearing() ? Math.round(loc.getBearing()) : 0;
+                info = (UCarCommon.GPSInfo) gpsInfoCtor.newInstance(
+                        alt, lat, lon,
+                        1,   // antennaState: 1 = normal
+                        1,   // pDop
+                        speedKmh,
+                        heading,
+                        12,  // satsUsed
+                        16,  // satsVisible
+                        ts);
+            }
             return a.sendGPSInfo(info);
         } catch (Throwable t) {
             gpsCtorFailed = true;
@@ -1722,7 +2036,25 @@ public class IccoaManager {
         log("通道声明：P2P=" + ENABLE_WIRELESS + " SoftAP=" + (ENABLE_WIRELESS && SUPPORT_SOFT_AP)
                 + (SUPPORT_SOFT_AP ? "" : "（侧载 APK 拿不到热点权限，见 SUPPORT_SOFT_AP 注释）"));
 
-        return new UCarConfig.Builder()
+        try {
+            workMode = (UCarCommon.WorkMode) UCarCommon.WorkMode.class
+                    .getMethod("fromInt", int.class).invoke(null, advertised);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("WorkMode API mismatch", error);
+        }
+        UCarConfig.Builder builder = new UCarConfig.Builder();
+        if (configuredMode == ProjectionMode.WINDOW || configuredMode == ProjectionMode.MIRROR) {
+            try {
+                // 1.7 validates 7:16..10:16 and multiples of 8 for the fusion/mirror window.
+                UCarConfig.Builder.class.getMethod("setSmallWindowDisplayWidth", int.class)
+                        .invoke(builder, SMALL_WINDOW_DISPLAY_WIDTH);
+                UCarConfig.Builder.class.getMethod("setSmallWindowDisplayHeight", int.class)
+                        .invoke(builder, SMALL_WINDOW_DISPLAY_HEIGHT);
+            } catch (ReflectiveOperationException error) {
+                log("Small window size unavailable: " + error);
+            }
+        }
+        return builder
                 .setCarBrMac(carId)                  // 必须恰好 6 字节
                 .setDpi(dpi)                         // 120..640
                 .setRealDpi(realDpi)                 // 120..640

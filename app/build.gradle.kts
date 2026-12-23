@@ -17,6 +17,14 @@ plugins {
     kotlin("kapt")
 }
 
+val local17 = rootProject.file(".iccoa17")
+val local17Dexes = (2..15).map { local17.resolve("classes$it.dex") }
+require(local17Dexes.all { it.isFile && it.length() > 0 }) {
+    "Missing ICCOA 1.7 DEX: " + local17Dexes.filterNot { it.isFile && it.length() > 0 }
+        .joinToString(", ") { it.name }
+}
+layout.buildDirectory.set(file("build/iccoa17"))
+
 android {
     compileSdk = 36
     useLibrary("android.car", false)
@@ -68,6 +76,8 @@ android {
 
     sourceSets {
         getByName("main") {
+            java.srcDir("src/iccoa17/java")
+            jniLibs.setSrcDirs(listOf(local17.resolve("jni")))
             assets.srcDirs("${project.layout.buildDirectory.get().asFile}/generated/assets/root")
         }
         create("githubBeta") {
@@ -89,10 +99,11 @@ android {
     defaultConfig {
         // MiAuto installs as its own package so it can sit alongside DiAuto / DiPlay.
         applicationId = "com.miauto.app"
-        minSdk = 16
+        minSdk = 28
+        ndk { abiFilters.add("arm64-v8a") }
         targetSdk = 36
         versionCode = 1
-        versionName = "1.2.0"
+        versionName = "1.6.0"
         setProperty("archivesBaseName", "${applicationId}_${versionName}")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled = true
@@ -121,7 +132,6 @@ android {
     productFlavors {
         create("playstore") {
             dimension = "distribution"
-            minSdk = 21
         }
         create("github") {
             dimension = "distribution"
@@ -208,6 +218,8 @@ android {
     }
 
     packaging {
+        // NativeStack checks nativeLibraryDir before starting ICCOA.
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "META-INF/DEPENDENCIES"
             excludes += "META-INF/LICENSE"
@@ -299,6 +311,12 @@ dependencies {
     "githubImplementation"("org.conscrypt:conscrypt-android:2.5.3")
 
     implementation("com.google.protobuf:protobuf-java:3.25.1")
+    // ICCOA 1.7 SDK runtime dependencies. They are referenced by the injected DEX, so
+    // R8 cannot discover them through the app's own bytecode.
+    implementation("com.google.guava:guava:33.3.1-jre")
+    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.crypto.tink:tink:1.7.0")
+    implementation("com.google.code.findbugs:jsr305:3.0.2")
     implementation("androidx.activity:activity-ktx:1.8.2")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.media:media:1.6.0")
@@ -355,8 +373,8 @@ dependencies {
 //   （改 zip 会作废 AGP 的签名，所以两者都必须重签）。
 //   纯 java.util.zip 实现，不依赖外部脚本。
 // =====================================================================
-val sdkDex = file("libs/icar-sdk.dex")
-val sdkDexBytes: ByteArray = if (sdkDex.exists()) sdkDex.readBytes() else ByteArray(0)
+val sdkDexes: List<File> = local17Dexes
+
 val iccoaSdkHome = (System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT"))
     ?.let { file(it) }
     ?: file("C:/Users/Administrator/AppData/Local/Android/Sdk")
@@ -372,15 +390,17 @@ val iccoaDebugKeystore = file(System.getProperty("user.home")).resolve(".android
 val injectIccoaDex = tasks.register("injectIccoaDex") {
     group = "build"
     description = "Appends the ICCOA CarLink SDK dex into the APKs and re-signs them"
-    onlyIf { sdkDex.exists() }
+    onlyIf { sdkDexes.isNotEmpty() && sdkDexes.all { it.isFile } }
     doLast {
         val apkRoot = layout.buildDirectory.dir("outputs/apk").get().asFile
+        val requested = gradle.taskGraph.allTasks.filter { it.project == project && it.name.startsWith("assemble") }
+            .map { it.name.removePrefix("assemble").lowercase() }
         val apks = (apkRoot.listFiles() ?: emptyArray())
             .filter { it.isDirectory }
             // debug *and* release: a release APK needs the SDK dex just as much, and
             // modifying the zip invalidates whatever AGP signed, so it is re-signed below.
             .flatMap { flavor -> (flavor.listFiles() ?: emptyArray()).filter {
-                it.isDirectory && (it.name == "debug" || it.name == "release")
+                it.isDirectory && (flavor.name + it.name).lowercase() in requested
             } }
             .flatMap { buildTypeDir -> (buildTypeDir.listFiles() ?: emptyArray()).filter {
                 it.isFile && it.name.endsWith(".apk") &&
@@ -400,6 +420,12 @@ val injectIccoaDex = tasks.register("injectIccoaDex") {
 
         apks.forEach { apk ->
             val isRelease = apk.parentFile?.name == "release"
+            val dexPayloads = sdkDexes.map { it to it.readBytes() }
+            // Copies injected by earlier builds may come from the retired single-file SDK dex.
+            val stalePayloads = dexPayloads.map { it.second } + listOfNotNull(
+                local17.resolve("sdk.dex").takeIf { it.isFile }?.readBytes(),
+                local17.resolve("release.dex").takeIf { it.isFile }?.readBytes()
+            )
             val base = apk.name.removeSuffix(".apk")
             val tmpInjected = File(apk.parentFile, "$base-injected.apk")
             val tmpAligned = File(apk.parentFile, "$base-aligned.apk")
@@ -409,21 +435,29 @@ val injectIccoaDex = tasks.register("injectIccoaDex") {
             val entries = zin.entries().toList()
 
             // ★ 幂等保护：这是个 finalizer，每次 build 都会跑；若 APK 里已有历史注入副本
-            //   （内容与 SDK dex 逐字节相同的 classesN.dex），必须先剔除，否则会再追加一份，
-            //   APK 每 build 膨胀一次（曾出现 classes5 + classes6 两份 SDK）。
+            //   （内容与任一目标 dex 逐字节相同的 classesN.dex），必须先剔除，否则会再追加一份，
+            //   APK 每 build 膨胀一次。
             val staleCopies = entries.filter { e ->
-                e.name.matches(Regex("classes\\d+\\.dex")) &&
-                    e.size == sdkDexBytes.size.toLong() &&
-                    zin.getInputStream(e).readBytes().contentEquals(sdkDexBytes)
+                if (!e.name.matches(Regex("classes\\d+\\.dex"))) return@filter false
+                val data = zin.getInputStream(e).readBytes()
+                stalePayloads.any { data.contentEquals(it) }
             }.map { it.name }.toSet()
             if (staleCopies.isNotEmpty()) {
                 logger.lifecycle(">>> [${apk.name}] 移除历史注入副本: ${staleCopies.joinToString(", ")}")
             }
             val kept = entries.filter { it.name !in staleCopies }
-            val existing = kept.map { it.name }.toSet()
+            val occupied = kept.map { it.name }.toMutableSet()
             var n = 2
-            while (existing.contains("classes$n.dex")) n++
-            val newName = "classes$n.dex"
+            val newEntries = mutableListOf<Pair<String, ByteArray>>()
+            val newLabels = mutableListOf<String>()
+            for ((dexFile, bytes) in dexPayloads) {
+                while (occupied.contains("classes$n.dex")) n++
+                val name = "classes$n.dex"
+                occupied += name
+                newEntries += name to bytes
+                newLabels += "$name(${dexFile.name})"
+                n++
+            }
             BufferedOutputStream(FileOutputStream(tmpInjected)).use { bos ->
                 val zout = ZipOutputStream(bos)
                 for (e in kept) {
@@ -442,15 +476,17 @@ val injectIccoaDex = tasks.register("injectIccoaDex") {
                     zout.putNextEntry(ne)
                     zout.write(data)
                 }
-                val de = ZipEntry(newName)
-                de.method = ZipEntry.DEFLATED
-                zout.putNextEntry(de)
-                zout.write(sdkDexBytes)
-                zout.closeEntry()
+                for ((name, payload) in newEntries) {
+                    val de = ZipEntry(name)
+                    de.method = ZipEntry.DEFLATED
+                    zout.putNextEntry(de)
+                    zout.write(payload)
+                    zout.closeEntry()
+                }
                 zout.close()
             }
             zin.close()
-            logger.lifecycle(">>> [${apk.name}] 已附加 $newName (${sdkDex.length()} B)")
+            logger.lifecycle(">>> [${apk.name}] 已附加 ${newEntries.size} 个 SDK DEX: ${newLabels.joinToString(", ")}")
 
             // --- 2. zipalign ---
             exec { commandLine(iccoaZipalign.absolutePath, "-P", "16", "-f", "4", tmpInjected.absolutePath, tmpAligned.absolutePath) }

@@ -116,16 +116,19 @@ private fun Any.field(name: String): Any? =
 
 private fun MediaFormat.intOrNull(key: String) = runCatching { getInteger(key) }.getOrNull()
 
-/** SDK 1.5.3 only. Never change callbacks, video output, or SDK performance flags. */
+/** Reads the pinned 1.7 decoder state without changing callbacks, video output or flags. */
 internal class DecoderProbe {
+    var outputSize: Pair<Int, Int>? = null
+        private set
     private var previous: java.lang.ref.WeakReference<MediaCodec>? = null
     private var counter = RateCounter()
     private var source = ""
     private val usage = ProcessUsage()
 
     fun capture(adapter: Any?, textureUpdates: Long?, viewInfo: ProjectionViewInfo): String {
-        val player = runCatching { adapter?.field("mCastManager")?.field("mVideoPlayer") }.getOrNull()
-        val codec = runCatching { player?.field("mCodec") as? MediaCodec }.getOrNull()
+        val player = runCatching { adapter?.field("q")?.field("h") }.getOrNull()
+        val codec = runCatching { player?.field("g") as? MediaCodec }.getOrNull()
+        outputSize = null
         val sample = runCatching { read(player, codec, textureUpdates) }.getOrDefault(DecoderSample())
         return sample.lines() + "\n" + viewInfo.lines() + "\n" + usage.read()
     }
@@ -144,6 +147,11 @@ internal class DecoderProbe {
         val size = format?.run {
             decodedSize(intOrNull("width") ?: 0, intOrNull("height") ?: 0,
                 intOrNull("crop-left"), intOrNull("crop-top"), intOrNull("crop-right"), intOrNull("crop-bottom"))
+        }
+        if (size != null) {
+            val w = size.substringBefore('×').toInt()
+            val h = size.substringAfter('×').toInt()
+            outputSize = if (format?.intOrNull("rotation-degrees") in listOf(90, 270)) h to w else w to h
         }
         val encoding = when (mime ?: runCatching { player?.field("mMimeType") as? String }.getOrNull()) {
             "video/avc" -> "H.264 (AVC)"

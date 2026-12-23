@@ -77,3 +77,24 @@
 -keep class androidx.room.** { *; }
 -keep class androidx.room.util.** { *; }
 -keep class androidx.sqlite.db.** { *; }
+-keep class com.google.common.** { *; }
+-keep class com.google.gson.** { *; }
+-keep class com.google.crypto.tink.** { *; }
+-keep class javax.annotation.** { *; }
+-keep class org.jspecify.annotations.** { *; }
+-dontwarn com.google.common.**
+-dontwarn com.google.gson.**
+-dontwarn com.google.crypto.tink.**
+-dontwarn javax.annotation.**
+-dontwarn org.jspecify.annotations.**
+
+-keep class com.syncore.carlink.** { *; }
+-keep interface com.ucar.vehiclesdk.IPhoneDataListener { *; }
+-keep interface com.google.common.util.concurrent.ListenableFuture { *; }
+-keep class androidx.concurrent.futures.** { *; }
+-keep class androidx.core.content.ContextCompat { *; }
+-keep class com.google.errorprone.annotations.** { *; }
+
+# The 1.7 SDK resolves its host drawable through com.ucar.sdk.R by name.
+-keep class com.ucar.sdk.R { *; }
+-keep class com.ucar.sdk.R$* { *; }

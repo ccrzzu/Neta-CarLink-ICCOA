@@ -5,6 +5,7 @@ import android.os.Build
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import com.andrerinas.openheadunit.connection.IcocaLinkState.Phase
+import com.andrerinas.openheadunit.icoca.SdkDisplayHost
 import com.andrerinas.openheadunit.utils.AppLog
 import com.miauto.app.IccoaManager
 import com.ucar.vehiclesdk.UCarCommon
@@ -61,6 +62,10 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
 
     /** The underlying SDK facade. Public so projection / navigation code can reach raw APIs. */
     val manager = IccoaManager(appContext, this)
+    internal val sdkDisplayHost by lazy { SdkDisplayHost(appContext, this) }
+    private val grants by lazy { IccoaUsbGrant(appContext, this) }
+
+    override fun usbScanAllowed(): Boolean = grants.ready(manager.trackedUsb)
 
     @Volatile
     private var started = false
@@ -120,6 +125,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
         val phone = UsbPhone.select(visible) ?: return
         if (connected && !phone.accessory) return
         manager.observeUsb(phone)
+        if (!connected) grants.ready(phone, request = true)
     }
 
     fun usbAttached(device: UsbDevice): Boolean {
@@ -129,6 +135,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             AppLog.i("USBtrace ignored stale or ambiguous attach id=${phone.id}")
             return false
         }
+        if (state.value.phase != Phase.Connected) grants.ready(phone, request = true)
         manager.usbAttached(phone)
         return true
     }
@@ -141,6 +148,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             if (manager.sessionEpoch != epoch || manager.trackedUsb != phone) return
             val visible = phones()
             if (visible != null && phone.acceptsDetach(manager.trackedUsb, visible, epoch, manager.sessionEpoch)) {
+                grants.reset()
                 manager.usbDetached(phone)
             } else if (recheck) {
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ checkRemoval(false) }, 250)
@@ -167,33 +175,18 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             start()
             return
         }
+        if (state.value.phase != Phase.Connected) {
+            manager.trackedUsb?.let {
+                if (!grants.ready(it)) {
+                    grants.retryDenied(it)
+                }
+            }
+        }
         manager.refreshPairing()
     }
 
     /** Native screen size handed to the SDK; drives the negotiated stream resolution. */
     fun setScreenSize(width: Int, height: Int) = manager.setScreenSize(width, height)
-
-    // Main thread only. An outgoing Activity can be destroyed after its replacement resumes.
-    private var surfaceOwner: Any? = null
-
-    fun claimSurface(owner: Any) {
-        if (surfaceOwner != null && surfaceOwner !== owner) manager.onSurfaceDestroyed()
-        surfaceOwner = owner
-    }
-
-    fun ownsSurface(owner: Any) = surfaceOwner === owner
-
-    fun releaseSurface(owner: Any) {
-        if (!ownsSurface(owner)) return
-        surfaceOwner = null
-    }
-
-    /**
-     * Forwards one touch event to the phone over ICCOA's UIBC channel.
-     * Coordinates must already be in the SDK's video-display space.
-     */
-    fun sendTouch(action: Int, trackIds: IntArray, xs: IntArray, ys: IntArray): Boolean =
-        manager.sendTouchEvent(action, trackIds.size, trackIds, xs, ys)
 
     /** Sends a media key event (prev / play / pause / next) directly to the connected phone. */
     fun sendMediaKey(keyCode: UCarCommon.KeyCodeType): Boolean = manager.sendMediaKey(keyCode)
@@ -276,7 +269,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     internal val connections = kotlinx.coroutines.flow.MutableSharedFlow<Long>(extraBufferCapacity = 1)
 
     override fun onPinCode(pinCode: String?, carDeviceName: String?) {
-        AppLog.i("ICCOA: pinCode=$pinCode carDeviceName=$carDeviceName")
+        AppLog.i("ICCOA: received pin code carDeviceName=$carDeviceName")
         _state.update {
             it.copy(phase = Phase.Pairing, pinCode = pinCode, carDeviceName = carDeviceName, errorCode = null)
         }
@@ -285,6 +278,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     override fun onCastStarted() {
         AppLog.i("ICCOA: cast started")
         updatePhase(Phase.Connected)
+        sdkDisplayHost.onCastStarted()
         // 投屏建立后自动同步一次哪吒车机当前的日夜模式
         com.andrerinas.openheadunit.aap.AapService.readHozonNightMode()?.let { isNight ->
             AppLog.i("ICCOA: initial Hozon theme sync -> isNight=$isNight")

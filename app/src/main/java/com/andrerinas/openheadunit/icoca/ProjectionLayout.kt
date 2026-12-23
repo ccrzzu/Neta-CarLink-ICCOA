@@ -4,6 +4,14 @@ package com.andrerinas.openheadunit.icoca
 internal object ProjectionLayout {
     enum class Scale { AUTO, FIT, COVER, STRETCH }
 
+    fun sdkBounds(w: Int, h: Int, content: Pair<Int, Int>?): Pair<Int, Int>? {
+        if (w <= 0 || h <= 0) return null
+        if (content == null || content.first <= 0 || content.second <= 0) return w to h
+        val scale = minOf(w.toDouble() / content.first, h.toDouble() / content.second)
+        return Math.round(content.first * scale).toInt().coerceIn(1, w) to
+            Math.round(content.second * scale).toInt().coerceIn(1, h)
+    }
+
     fun transform(w: Int, h: Int, videoW: Int, videoH: Int, mode: Scale): Pair<Float, Float> {
         val x = w.toFloat() / videoW
         val y = h.toFloat() / videoH
