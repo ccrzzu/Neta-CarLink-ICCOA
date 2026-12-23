@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectionModeTest {
+    @Test fun windowSizeTracksOnlyTheActiveWindow() {
+        val state = FusionState(mode = ProjectionMode.WINDOW_APP, pending = 42)
+        val shown = state.callback(42, true, "STARTED", "PORTRAIT_WINDOW", 1410, 2820)
+        assertEquals(1410 to 2820, shown.windowSize)
+        assertEquals(shown.windowSize, shown.callback(42, true, "RESUMED").windowSize)
+        assertEquals(shown, shown.callback(7, false, "STOPPED"))
+        assertNull(shown.callback(42, false, "STOPPED").windowSize)
+        assertNull(shown.callback(42, true, "RESUMED", "LANDSCAPE_FULLSCREEN", 800, 480).windowSize)
+        assertNull(state.copy(mode = ProjectionMode.FULL_APP)
+            .callback(42, true, "STARTED", "PORTRAIT_WINDOW", 1410, 2820).windowSize)
+    }
+
+    @Test fun mirrorRequiresPhoneBitAndDoesNotOpenFusionGrid() {
+        val mirror = ProjectionMode.MIRROR
+        assertEquals(256, mirror.choose(257))
+        assertEquals(1, mirror.choose(13))
+        assertEquals(0, mirror.choose(8))
+        assertFalse(FusionState(mode = 256).enabled)
+    }
+
     @Test fun manualExitAllowsModePreparationOnlyAfterQuietPhysicalRemoval() {
         val guard = LinkGuard()
         guard.paused = true
@@ -17,27 +37,29 @@ class ProjectionModeTest {
     }
 
     @Test fun neverSelectUnsupportedOrUnadvertisedModes() {
-        for (setting in ProjectionMode.values()) for (mask in 0..255) {
+        for (setting in ProjectionMode.values()) for (mask in 0..511) {
             val selected = setting.choose(mask)
-            assertTrue(selected in listOf(0, 1, 4, 8))
+            assertTrue(selected in listOf(0, 1, 4, 8, 256))
             assertEquals(selected, selected and mask and setting.advertised)
-            if (mask and (if (setting == ProjectionMode.PROBE) 13 else (setting.preferred or 1)) != 0) assertNotEquals(0, selected)
+            if (mask and setting.advertised and (setting.preferred or 1) != 0) assertNotEquals(0, selected)
         }
     }
 
-    @Test fun classicAndProbePreferNormalAndKeepBothFusionBitsVisibleInProbe() {
+    @Test fun allModesAdvertiseLocalCapabilitiesAndOldProbeDefaultsToClassic() {
+        assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from("PROBE"))
         assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from("unknown"))
         assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from(null))
-        assertEquals(1, ProjectionMode.CLASSIC.advertised)
-        assertEquals(13, ProjectionMode.PROBE.advertised)
-        assertEquals(1, ProjectionMode.PROBE.choose(13))
+        for (mode in ProjectionMode.values()) {
+            assertEquals(269, mode.advertised)
+            assertEquals(0, mode.choose(-1))
+        }
+        assertEquals(1, ProjectionMode.CLASSIC.choose(269))
+        assertEquals("有共同融合模式", ProjectionMode.CLASSIC.capability(13))
         assertEquals(0, ProjectionMode.CLASSIC.choose(12))
-        assertEquals(4, ProjectionMode.PROBE.choose(12))
     }
 
     @Test fun specificModesPreferRequestedBitOrFallBackToClassic() {
         assertEquals(4, ProjectionMode.FULL.choose(13))
-        assertEquals(13, ProjectionMode.WINDOW.advertised)
         assertEquals(8, ProjectionMode.WINDOW.choose(13))
         assertEquals(1, ProjectionMode.WINDOW.choose(5))
         assertEquals(1, ProjectionMode.FULL.choose(9))
@@ -46,8 +68,8 @@ class ProjectionModeTest {
 
     @Test fun distinguishesFullscreenOnlyFromSuccessfulWindowNegotiation() {
         assertEquals("等待协商", ProjectionMode.WINDOW.capability(-1))
-        assertEquals("未协商出应用窗口", ProjectionMode.WINDOW.capability(1))
-        assertEquals("有应用全屏，未协商出应用窗口", ProjectionMode.WINDOW.capability(5))
+        assertEquals("未协商出应用小窗", ProjectionMode.WINDOW.capability(1))
+        assertEquals("有应用全屏，未协商出应用小窗", ProjectionMode.WINDOW.capability(5))
         assertEquals("有共同融合模式", ProjectionMode.WINDOW.capability(13))
     }
 

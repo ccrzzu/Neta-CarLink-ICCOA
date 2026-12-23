@@ -22,9 +22,16 @@ internal class FusionIcons(cache: File) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth !in 1..4096 || options.outHeight !in 1..4096) return null
         options.inJustDecodeBounds = false
-        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 160)
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 256)
             options.inSampleSize *= 2
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    fun mobileDevice(adapter: UCarAdapter, phone: String): Pair<String, Bitmap?> {
+        val device = runCatching { adapter.getMobileDevice(phone) }.getOrNull()
+        val name = device?.productName?.trim().orEmpty()
+        val icon = device?.productIcon?.let { runCatching { decode(it) }.getOrNull() }
+        return name to icon
     }
 
     suspend fun load(adapter: UCarAdapter, phone: String, apps: List<PhoneApp>,

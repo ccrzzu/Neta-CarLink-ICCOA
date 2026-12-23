@@ -1,86 +1,160 @@
 package com.andrerinas.openheadunit.icoca
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
-import com.andrerinas.openheadunit.R
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
-import androidx.viewpager.widget.PagerAdapter
-import androidx.viewpager.widget.ViewPager
-import com.miauto.app.FusionGrid
-import com.miauto.app.PhoneApp
-import com.miauto.app.rankApps
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.andrerinas.openheadunit.R
 import com.miauto.app.FusionController
 import com.miauto.app.FusionState
+import com.miauto.app.PhoneApp
 import com.miauto.app.ProjectionMode
+import com.miauto.app.rankApps
 
-/** Window mode reserves real space beside the Surface so the existing touch transform stays valid. */
+/**
+ * White app-list page ported from the reference APK.
+ *
+ * The APK uses horizontally paged fragments. Here the same header/grid style is a single
+ * vertical RecyclerView, so the list always scrolls down instead of swiping left.
+ */
 internal class FusionPanel(activity: Activity, private val controller: FusionController) {
     private val host = activity.findViewById<FrameLayout>(R.id.projection_host)
     private val stage = activity.findViewById<FrameLayout>(R.id.projection_container)
     private val panel = activity.findViewById<View>(R.id.fusion_panel)
-    private val pager = activity.findViewById<ViewPager>(R.id.fusion_pages)
-    private val dots = activity.findViewById<TextView>(R.id.fusion_dots)
-    private val prefs = activity.getSharedPreferences("fusion_desktop", 0)
-    private val density = host.resources.displayMetrics.density
-    private val tiles = mutableMapOf<Int, FusionShortcut>()
-    private var grid = FusionGrid(1, 1)
-    private var ordered = emptyList<PhoneApp>()
-    private var pinned = emptyList<Int>()
-    private var recent = emptyList<Int>()
+    private val apps = activity.findViewById<RecyclerView>(R.id.fusion_apps)
+    private val phoneIcon = activity.findViewById<ImageView>(R.id.fusion_phone_icon)
+    private val heading = activity.findViewById<TextView>(R.id.fusion_heading)
     private val status = activity.findViewById<TextView>(R.id.fusion_status)
     private val refresh = activity.findViewById<View>(R.id.fusion_refresh)
     private val toggle = activity.findViewById<View>(R.id.fusion_toggle)
+    private val prefs = activity.getSharedPreferences("fusion_desktop", 0)
+    private val density = host.resources.displayMetrics.density
+    private val layoutManager = GridLayoutManager(activity, 4)
+
+    private var ordered = emptyList<PhoneApp>()
+    private var pinned = emptyList<Int>()
+    private var recent = emptyList<Int>()
     private var last = FusionState()
     private var expanded = true
+    private var cellHeight = (112 * density).toInt().coerceAtLeast(1)
 
-    init {
-        pager.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            val next = FusionGrid.fit(((right - left) / density).toInt(), ((bottom - top) / density).toInt())
-            if (next != grid) {
-                grid = next
-                rebuild()
+    private val adapter = object : RecyclerView.Adapter<AppHolder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppHolder {
+            val shortcut = FusionShortcut(parent.context)
+            return AppHolder(shortcut)
+        }
+
+        override fun onBindViewHolder(holder: AppHolder, position: Int) {
+            val app = ordered[position]
+            val shortcut = holder.shortcut
+            shortcut.layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                cellHeight,
+            )
+            shortcut.show(
+                app,
+                last.icons[app.id],
+                pinned = app.id in pinned,
+                active = last.active == app.id,
+            )
+            shortcut.isEnabled = last.canLaunch(last.epoch, app.id)
+            shortcut.alpha = if (shortcut.isEnabled || last.pending == app.id) 1f else 0.55f
+            shortcut.setOnClickListener {
+                // Match the reference APK: every icon tap sends startApp again, including
+                // an already-active app, so switching back to a previous app never becomes a no-op.
+                controller.launchApp(last.epoch, app.id)
+            }
+            shortcut.setOnLongClickListener {
+                pin(app.id)
+                true
             }
         }
-        pager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
-            override fun onPageSelected(position: Int) = updateDots(position)
-        })
+
+        override fun getItemCount(): Int = ordered.size
+    }
+
+    init {
+        apps.layoutManager = layoutManager
+        apps.adapter = adapter
+        apps.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateGrid() }
         host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layout() }
-        toggle.setOnClickListener { expanded = true; layout() }
+        toggle.setOnClickListener {
+            expanded = true
+            layout()
+        }
         FusionButtonDrag(host, toggle, prefs)
-        activity.findViewById<View>(R.id.fusion_close).setOnClickListener { expanded = false; layout() }
+        activity.findViewById<View>(R.id.fusion_close).setOnClickListener {
+            expanded = false
+            layout()
+        }
         refresh.setOnClickListener { controller.refresh(last.epoch) }
     }
 
     private fun layout() {
         val open = last.enabled && expanded
+        val windowed = open && last.mode == ProjectionMode.WINDOW_APP
         panel.visibility = if (open) View.VISIBLE else View.GONE
         toggle.visibility = if (last.enabled && !open) View.VISIBLE else View.GONE
-        if (host.width <= 0) return
-        val windowed = open && last.mode == ProjectionMode.WINDOW_APP
-        val width = if (windowed) (host.width / 3).coerceIn((208*density).toInt(), (280*density).toInt())
-            else host.width
-        val panelWidth = width.coerceAtMost(host.width)
-        if (panel.layoutParams.width != panelWidth) {
-            panel.layoutParams = panel.layoutParams.apply { this.width = panelWidth }
+        if (open && host.width > 0) {
+            val panelWidth = if (windowed) (host.width / 3).coerceAtLeast(1) else host.width
+            if (panel.layoutParams.width != panelWidth) {
+                panel.layoutParams = panel.layoutParams.apply { width = panelWidth }
+            }
         }
-        val margin = if (windowed && host.width > panelWidth) panelWidth else 0
-        val params = stage.layoutParams as FrameLayout.LayoutParams
-        if (androidx.core.view.MarginLayoutParamsCompat.getMarginEnd(params) != margin) {
-            androidx.core.view.MarginLayoutParamsCompat.setMarginEnd(params, margin)
-            stage.layoutParams = params
+        val stageMargin = if (windowed) panel.layoutParams.width else 0
+        val stageParams = stage.layoutParams as FrameLayout.LayoutParams
+        if (stageParams.marginStart != stageMargin || stageParams.marginEnd != 0) {
+            stageParams.marginStart = stageMargin
+            stageParams.marginEnd = 0
+            stage.layoutParams = stageParams
+        }
+        if (open) panel.post { updateGrid() }
+    }
+
+    private fun updateGrid() {
+        val width = apps.width
+        val height = apps.height
+        if (width <= 0 || height <= 0) return
+        val landscape = host.resources.configuration.screenWidthDp >=
+            host.resources.configuration.screenHeightDp
+        val windowed = last.mode == ProjectionMode.WINDOW_APP && expanded && panel.visibility == View.VISIBLE
+        // Fixed by mode and screen orientation so transient panel measurement cannot change
+        // the grid from 8 columns to 4/5 columns while the list is opening.
+        val columns = when {
+            windowed -> if (landscape) 3 else 2
+            landscape -> 8
+            else -> 5
+        }
+        val rows = when {
+            windowed -> 6
+            landscape -> 5
+            else -> 7
+        }
+        val nextHeight = (height / rows).coerceAtLeast((96 * density).toInt())
+        if (layoutManager.spanCount != columns || cellHeight != nextHeight) {
+            layoutManager.spanCount = columns
+            cellHeight = nextHeight
+            adapter.notifyDataSetChanged()
         }
     }
 
     fun render(state: FusionState) {
-        if (state.epoch != last.epoch) expanded = true
-        if (state.active != last.active && state.active == null) expanded = true
-        if (state.mode == ProjectionMode.FULL_APP && state.active != null &&
-            (last.active != state.active || last.pending == state.active && state.pending == null)) expanded = false
         val previous = last
+        if (state.epoch != previous.epoch) expanded = true
+        if (state.active != previous.active && state.active == null) expanded = true
+        if (state.active != null &&
+            (previous.active != state.active || previous.pending == state.active && state.pending == null) &&
+            (state.mode == ProjectionMode.FULL_APP || state.mode == ProjectionMode.WINDOW_APP)
+        ) {
+            expanded = false
+        }
+
         last = state
         val reset = state.epoch != previous.epoch || state.profile != previous.profile
         if (reset) {
@@ -91,23 +165,34 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
             recent = (listOf(state.active) + recent).distinct().take(12)
             save("recent", recent)
         }
+
+        heading.text = state.phoneName.ifBlank { "手机应用" }
+        if (state.phoneIcon != null) {
+            phoneIcon.imageTintList = null
+            phoneIcon.setImageBitmap(state.phoneIcon)
+        } else {
+            phoneIcon.setImageResource(R.drawable.ic_phone)
+            phoneIcon.imageTintList = ColorStateList.valueOf(0xff4678a5.toInt())
+        }
+
         layout()
         status.text = state.status
-        status.visibility = if (state.apps.isNotEmpty() && state.status.startsWith("可用应用"))
-            View.INVISIBLE else View.VISIBLE
+        status.visibility =
+            if (state.apps.isNotEmpty() && state.status.startsWith("可用应用")) View.GONE
+            else View.VISIBLE
         refresh.isEnabled = !state.loading && state.pending == null
         val next = rankApps(state.apps, pinned, recent)
-        if (reset || ordered != next) {
-            ordered = next
-            rebuild(reset || state.active != previous.active)
-        } else {
-            val interactionChanged = previous.pending != state.pending ||
-                previous.active != state.active || previous.loading != state.loading
-            ordered.forEach { app ->
-                if (interactionChanged || state.icons[app.id] !== previous.icons[app.id])
-                    tiles[app.id]?.let { bind(it, app) }
+        when {
+            reset || ordered != next -> {
+                ordered = next
+                adapter.notifyDataSetChanged()
+            }
+            previous.icons != state.icons || previous.pending != state.pending ||
+                previous.active != state.active || previous.loading != state.loading -> {
+                if (ordered.isNotEmpty()) adapter.notifyItemRangeChanged(0, ordered.size)
             }
         }
+        panel.post { updateGrid() }
     }
 
     private fun read(key: String) = prefs.getString("$key.${last.profile}", null)
@@ -121,71 +206,14 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
         val add = id !in pinned
         pinned = if (add) listOf(id) + pinned else pinned - id
         save("pins", pinned)
-        Toast.makeText(host.context, if (add) R.string.fusion_pinned else R.string.fusion_unpinned,
-            Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            host.context,
+            if (add) R.string.fusion_pinned else R.string.fusion_unpinned,
+            Toast.LENGTH_SHORT,
+        ).show()
         ordered = rankApps(last.apps, pinned, recent)
-        rebuild(true)
+        adapter.notifyDataSetChanged()
     }
 
-    private fun updateDots(position: Int) {
-        val count = pager.adapter?.count ?: 0
-        dots.text = when {
-            count <= 1 -> ""
-            count > 7 || pager.width < dp(240) -> "${position + 1} / $count"
-            else -> (0 until count).joinToString("  ") { if (it == position) "●" else "○" }
-        }
-    }
-
-    private fun dp(value: Int) = (value * density).toInt()
-
-    private fun rebuild(first: Boolean = false) {
-        val index = if (first) 0 else pager.currentItem
-        tiles.clear()
-        val pages = ordered.chunked(grid.capacity)
-        pager.adapter = object : PagerAdapter() {
-            override fun getCount() = pages.size
-            override fun isViewFromObject(view: View, obj: Any) = view === obj
-            override fun instantiateItem(container: ViewGroup, position: Int): Any {
-                val page = LinearLayout(container.context).apply { orientation = LinearLayout.VERTICAL }
-                val entries = pages[position]
-                repeat(grid.rows) { row ->
-                    val strip = LinearLayout(container.context)
-                    page.addView(strip, LinearLayout.LayoutParams(-1, 0, 1f))
-                    repeat(grid.columns) { col ->
-                        val app = entries.getOrNull(row * grid.columns + col)
-                        val child = if (app == null) View(strip.context) else tile(app)
-                        strip.addView(child, LinearLayout.LayoutParams(0, -1, 1f).apply {
-                            setMargins(dp(3), dp(3), dp(3), dp(3))
-                        })
-                    }
-                }
-                container.addView(page)
-                return page
-            }
-            override fun destroyItem(container: ViewGroup, position: Int, obj: Any) {
-                pages[position].forEach { tiles.remove(it.id) }
-                container.removeView(obj as View)
-            }
-        }
-        pager.setCurrentItem(index.coerceAtMost(pages.lastIndex.coerceAtLeast(0)), false)
-        updateDots(pager.currentItem)
-    }
-
-    private fun tile(app: PhoneApp) = FusionShortcut(host.context).apply {
-        setOnClickListener {
-            if (last.active == app.id) {
-                expanded = false
-                layout()
-            } else controller.launchApp(last.epoch, app.id)
-        }
-        setOnLongClickListener { pin(app.id); true }
-        tiles[app.id] = this
-        bind(this, app)
-    }
-
-    private fun bind(tile: FusionShortcut, app: PhoneApp) = with(tile) {
-        show(app, last.icons[app.id], app.id in pinned, last.active == app.id)
-        isEnabled = last.canLaunch(last.epoch, app.id)
-        alpha = if (isEnabled || last.pending == app.id) 1f else 0.55f
-    }
+    private class AppHolder(val shortcut: FusionShortcut) : RecyclerView.ViewHolder(shortcut)
 }

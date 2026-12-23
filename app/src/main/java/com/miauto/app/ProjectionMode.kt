@@ -1,39 +1,42 @@
 package com.miauto.app
 
-/** ICCOA 1.5 work-mode bits. The callback is already the intersection with the phone. */
-enum class ProjectionMode(val label: String, val advertised: Int, val preferred: Int) {
-    CLASSIC("经典投屏", 1, 1),
-    PROBE("融合投屏能力检测", 13, 1),
-    FULL("融合投屏（应用全屏）", 5, 4),
-    WINDOW("融合投屏（应用窗口）", 13, 8);
+enum class ProjectionMode(val label: String, val preferred: Int) {
+    CLASSIC("经典投屏", 1),
+    FULL("融合投屏（应用全屏）", 4),
+    WINDOW("融合投屏（应用小窗）", 8),
+    MIRROR("手机镜像", 256);
+
+    // Probe every local capability without changing the user's selection.
+    val advertised: Int get() = NORMAL or FULL_APP or WINDOW_APP or MIRROR_BIT
 
     fun capability(common: Int): String = when {
-        this == CLASSIC -> "经典模式未检测融合能力"
         common < 0 -> "等待协商"
+        this == MIRROR -> if (common and MIRROR_BIT != 0) "已协商镜像能力" else "未协商出镜像"
         this == WINDOW && common and WINDOW_APP == 0 ->
-            if (common and FULL_APP != 0) "有应用全屏，未协商出应用窗口" else "未协商出应用窗口"
+            if (common and FULL_APP != 0) "有应用全屏，未协商出应用小窗" else "未协商出应用小窗"
         this == FULL && common and FULL_APP == 0 -> "未协商出应用全屏"
         common and (FULL_APP or WINDOW_APP) != 0 -> "有共同融合模式"
         else -> "未协商出融合模式"
     }
 
     fun choose(common: Int): Int = when {
-        common and preferred != 0 -> preferred
+        common < 0 -> 0
+        common and preferred and advertised != 0 -> preferred
         common and NORMAL != 0 -> NORMAL
-        this == PROBE && common and FULL_APP != 0 -> FULL_APP
-        this == PROBE && common and WINDOW_APP != 0 -> WINDOW_APP
         else -> 0
     }
 
     companion object {
+        const val MIRROR_BIT = 256
         const val NORMAL = 1
         const val FULL_APP = 4
         const val WINDOW_APP = 8
         fun from(value: String?) = values().firstOrNull { it.name == value } ?: CLASSIC
         fun describe(bits: Int) = listOfNotNull(
+            "手机镜像".takeIf { bits and MIRROR_BIT != 0 },
             "经典投屏".takeIf { bits and NORMAL != 0 },
             "应用全屏".takeIf { bits and FULL_APP != 0 },
-            "应用窗口".takeIf { bits and WINDOW_APP != 0 }
+            "应用小窗".takeIf { bits and WINDOW_APP != 0 }
         ).joinToString(" / ").ifEmpty { "无可选投屏模式" }
     }
 }
@@ -49,7 +52,10 @@ data class FusionState(
     val loading: Boolean = false,
     val pending: Int? = null,
     val active: Int? = null,
+    val windowSize: Pair<Int, Int>? = null,
     val status: String = "",
+    val phoneName: String = "",
+    val phoneIcon: android.graphics.Bitmap? = null,
 ) {
     val enabled get() = mode == ProjectionMode.FULL_APP || mode == ProjectionMode.WINDOW_APP
     val waitingForApp get() = enabled && active == null
@@ -73,11 +79,22 @@ data class FusionState(
         })
     }
 
-    fun callback(id: Int, visible: Boolean, state: String): FusionState {
+    fun callback(id: Int, visible: Boolean, state: String, display: String? = null,
+                 width: Int = 0, height: Int = 0): FusionState {
         if (pending != null && pending != id) return this
-        if (visible) return copy(active = id, pending = null, status = "手机已上报前台应用")
+        if (visible) {
+            val size = when {
+                mode != ProjectionMode.WINDOW_APP -> null
+                display == "PORTRAIT_FULLSCREEN" || display == "LANDSCAPE_FULLSCREEN" -> null
+                width > 0 && height > 0 && display in listOf("PORTRAIT_WINDOW", "LANDSCAPE_WINDOW") ->
+                    width to height
+                active == id -> windowSize
+                else -> null
+            }
+            return copy(active = id, pending = null, windowSize = size, status = "手机已上报前台应用")
+        }
         if (id != active && id != pending) return this
-        return copy(active = active?.takeUnless { it == id }, pending = pending?.takeUnless { it == id },
+        return copy(windowSize = windowSize.takeUnless { active == id }, active = active?.takeUnless { it == id }, pending = pending?.takeUnless { it == id },
             status = "应用已离开前台（$state）")
     }
 }
