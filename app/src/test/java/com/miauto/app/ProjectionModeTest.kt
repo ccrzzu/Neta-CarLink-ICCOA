@@ -37,7 +37,7 @@ class ProjectionModeTest {
     }
 
     @Test fun neverSelectUnsupportedOrUnadvertisedModes() {
-        for (setting in ProjectionMode.values()) for (mask in 0..511) {
+        for (setting in ProjectionMode.values()) for (mask in 0..1023) {
             val selected = setting.choose(mask)
             assertTrue(selected in listOf(0, 1, 4, 8, 256))
             assertEquals(selected, selected and mask and setting.advertised)
@@ -51,8 +51,9 @@ class ProjectionModeTest {
         assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from(null))
         assertTrue(ProjectionMode.isNormalCastVirtualApp(12))
         assertFalse(ProjectionMode.isNormalCastVirtualApp(11))
-        assertTrue(ProjectionMode.needsClassicModeReconnect(ProjectionMode.WINDOW_APP, 12))
-        assertFalse(ProjectionMode.needsClassicModeReconnect(ProjectionMode.FULL_APP, 12))
+        assertTrue(ProjectionMode.startsClassicInWindowSession(ProjectionMode.WINDOW_APP, 12))
+        assertFalse(ProjectionMode.startsClassicInWindowSession(ProjectionMode.FULL_APP, 12))
+        assertFalse(ProjectionMode.startsClassicInWindowSession(ProjectionMode.WINDOW_APP, 11))
         assertTrue(ProjectionMode.canReturnFromClassic(ProjectionMode.NORMAL, 13))
         assertFalse(ProjectionMode.canReturnFromClassic(ProjectionMode.NORMAL, 5))
         assertFalse(ProjectionMode.canReturnFromClassic(ProjectionMode.NORMAL, -1))
@@ -62,12 +63,26 @@ class ProjectionModeTest {
         assertFalse(ProjectionMode.useDefaultOrientation(ProjectionMode.WINDOW_APP, false, false))
         assertTrue(ProjectionMode.useDefaultOrientation(ProjectionMode.FULL_APP, true))
         for (mode in ProjectionMode.values()) {
-            assertEquals(269, mode.advertised)
+            assertEquals(845, mode.advertised)
             assertEquals(0, mode.choose(-1))
+            assertEquals(0, mode.choose(ProjectionMode.MULTI_SCREEN_BIT))
+            assertEquals(0, mode.choose(ProjectionMode.SIMPLE_LAUNCHER_BIT))
         }
         assertEquals(1, ProjectionMode.CLASSIC.choose(269))
+        assertEquals(1, ProjectionMode.CLASSIC.choose(333))
+        assertEquals(1, ProjectionMode.CLASSIC.choose(845))
         assertEquals("有共同融合模式", ProjectionMode.CLASSIC.capability(13))
         assertEquals(0, ProjectionMode.CLASSIC.choose(12))
+        assertEquals("等待协商", ProjectionMode.multiScreenProbe(-1))
+        assertEquals("未协商出", ProjectionMode.multiScreenProbe(269))
+        assertEquals("已协商出", ProjectionMode.multiScreenProbe(333))
+        assertEquals("手机镜像 / 经典投屏 / 应用全屏 / 应用小窗 / 多屏投屏", ProjectionMode.describe(333))
+        assertEquals(
+            "手机镜像 / 经典投屏 / 应用全屏 / 应用小窗 / 多屏投屏 / 极简投屏",
+            ProjectionMode.describe(845),
+        )
+        assertEquals(256, ProjectionMode.MIRROR.choose(256 or 512))
+        assertEquals(0, ProjectionMode.MIRROR.choose(512))
     }
 
     @Test fun specificModesPreferRequestedBitOrFallBackToClassic() {

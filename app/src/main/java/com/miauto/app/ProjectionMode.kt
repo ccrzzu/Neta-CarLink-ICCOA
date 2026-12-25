@@ -7,7 +7,12 @@ enum class ProjectionMode(val label: String, val preferred: Int) {
     MIRROR("手机镜像", 256);
 
     // Probe every local capability without changing the user's selection.
-    val advertised: Int get() = NORMAL or FULL_APP or WINDOW_APP or MIRROR_BIT
+    // MULTI_SCREEN_BIT is advertised only so diagnostics can see whether the phone
+    // returns it; choose() never selects that exclusive work mode.
+    // SIMPLE_LAUNCHER_BIT is advertised so mirror mode can start virtual app 11.
+    // choose() still prefers MIRROR_BIT; the overlay switches 10/11 at runtime.
+    val advertised: Int get() =
+        NORMAL or FULL_APP or WINDOW_APP or MIRROR_BIT or MULTI_SCREEN_BIT or SIMPLE_LAUNCHER_BIT
 
     fun capability(common: Int): String = when {
         common < 0 -> "等待协商"
@@ -31,10 +36,15 @@ enum class ProjectionMode(val label: String, val preferred: Int) {
         const val NORMAL = 1
         const val FULL_APP = 4
         const val WINDOW_APP = 8
+        const val MULTI_SCREEN_BIT = 64
+        const val SIMPLE_LAUNCHER_BIT = 512
         const val NORMAL_CAST_VIRTUAL_APP_ID = 12
+        const val MIRROR_VIRTUAL_APP_ID = 10
+        const val SIMPLE_LAUNCHER_VIRTUAL_APP_ID = 11
 
         fun isNormalCastVirtualApp(id: Int) = id == NORMAL_CAST_VIRTUAL_APP_ID
-        fun needsClassicModeReconnect(mode: Int, appId: Int) =
+        /** Window session can start virtual app 12 without renegotiating NORMAL_CAST. */
+        fun startsClassicInWindowSession(mode: Int, appId: Int) =
             mode == WINDOW_APP && isNormalCastVirtualApp(appId)
         fun needsOverlayPermission(mode: ProjectionMode) =
             mode == WINDOW || mode == MIRROR
@@ -56,8 +66,16 @@ enum class ProjectionMode(val label: String, val preferred: Int) {
             "手机镜像".takeIf { bits and MIRROR_BIT != 0 },
             "经典投屏".takeIf { bits and NORMAL != 0 },
             "应用全屏".takeIf { bits and FULL_APP != 0 },
-            "应用小窗".takeIf { bits and WINDOW_APP != 0 }
+            "应用小窗".takeIf { bits and WINDOW_APP != 0 },
+            "多屏投屏".takeIf { bits and MULTI_SCREEN_BIT != 0 },
+            "极简投屏".takeIf { bits and SIMPLE_LAUNCHER_BIT != 0 }
         ).joinToString(" / ").ifEmpty { "无可选投屏模式" }
+
+        fun multiScreenProbe(common: Int) = when {
+            common < 0 -> "等待协商"
+            common and MULTI_SCREEN_BIT != 0 -> "已协商出"
+            else -> "未协商出"
+        }
     }
 }
 

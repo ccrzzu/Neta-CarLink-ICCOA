@@ -428,6 +428,8 @@ public class IccoaManager {
         projectionBackgrounded = false;
         allowBlackFrameAppRestore = false;
         clearDisplayResume();
+        simpleLauncherActive = false;
+        mirrorRequested = -1;
         if (displayListener != null) displayListener.onDisplayReset();
     }
 
@@ -632,23 +634,53 @@ public class IccoaManager {
 
     private String mirrorPhone;
     private long mirrorRequested = -1;
+    private volatile boolean simpleLauncherActive;
 
-    // The reference window uses app 10 for mirror, with default orientation disabled.
-    // Limit this compatibility request to the current session and real page resumes.
+    // The reference window uses app 10 for mirror and app 11 for simple launcher,
+    // with default orientation disabled. Limit the first request to the current
+    // session; later overlay switches call startApp again.
     private void requestMirror(long epoch) {
         if (!isMirrorOutput() || mirrorPhone == null || !sessionActive
                 || isEnding() || epoch != getSessionEpoch() || epoch != negotiationEpoch
                 || guard.foreign(mirrorPhone) || mirrorRequested == epoch) return;
         mirrorRequested = epoch;
+        startMirrorLauncherApp(mirrorPhone, currentMirrorLauncherAppId(), "request");
+    }
+
+    private int currentMirrorLauncherAppId() {
+        return MirrorLauncherPolicy.virtualAppId(simpleLauncherActive);
+    }
+
+    private boolean startMirrorLauncherApp(String phone, int appId, String reason) {
+        if (adapter == null || phone == null || phone.isEmpty()) return false;
         try {
-            boolean sent = adapter.startApp(mirrorPhone, 10, false);
-            log("Mirror request epoch=" + epoch + " app=10 sent=" + sent);
+            boolean sent = adapter.startApp(phone, appId, false);
+            log("Mirror launcher " + reason + " epoch=" + getSessionEpoch()
+                    + " app=" + appId + " sent=" + sent);
+            return sent;
         } catch (RuntimeException failure) {
-            log("Mirror request failed " + failure);
+            log("Mirror launcher " + reason + " failed " + failure);
+            return false;
         }
     }
 
     public boolean isMirrorOutput() { return chosenMode == ProjectionMode.MIRROR_BIT; }
+    public boolean isSimpleLauncherActive() { return isMirrorOutput() && simpleLauncherActive; }
+    public boolean canSwitchMirrorLauncher() {
+        return MirrorLauncherPolicy.canSwitch(chosenMode, commonModes);
+    }
+
+    /** Switch the floating mirror window between virtual apps 10 and 11. */
+    public boolean switchMirrorLauncher(boolean simple) {
+        if (!canSwitchMirrorLauncher() || !sessionActive || isEnding()) return false;
+        String phone = mirrorPhone != null ? mirrorPhone : displayPhoneId;
+        if (phone == null || phone.isEmpty() || guard.foreign(phone)) return false;
+        if (simpleLauncherActive == simple) return true;
+        int appId = MirrorLauncherPolicy.virtualAppId(simple);
+        if (!startMirrorLauncherApp(phone, appId, "switch")) return false;
+        simpleLauncherActive = simple;
+        return true;
+    }
 
     private Object windowProvider;
     private int windowWidth, windowHeight;
@@ -923,6 +955,8 @@ public class IccoaManager {
                 + (previous ? "\n以下为上次协商结果" : "")
                 + "\nSDK 原始回调  " + rawModes
                 + "\n双方共同能力  " + (commonModes < 0 ? "等待协商" : ProjectionMode.Companion.describe(commonModes))
+                + "\n多屏投屏  " + ProjectionMode.Companion.multiScreenProbe(commonModes)
+                + "\n极简投屏  " + MirrorLauncherPolicy.probe(commonModes)
                 + "\n能力检测  " + capability + "\n协商选择  " + result
                 + (displayDetails.isEmpty() ? "" : "\n应用显示  " + displayDetails)
                 + (apps.getEnabled() ? "\n手机应用  " + apps.getApps().size() + " 个 · 图标 " + apps.getIcons().size() + " 个 · " + apps.getStatus()
@@ -1702,6 +1736,8 @@ public class IccoaManager {
             int common = 0;
             if (supported != null) {
                 common |= supported.toInt() & ProjectionMode.MIRROR_BIT;
+                common |= supported.toInt() & ProjectionMode.MULTI_SCREEN_BIT;
+                common |= supported.toInt() & ProjectionMode.SIMPLE_LAUNCHER_BIT;
                 if (supported.isSupportNormalCast()) common |= ProjectionMode.NORMAL;
                 if (supported.isSupportAppFullScreenCast()) common |= ProjectionMode.FULL_APP;
                 if (supported.isSupportAppWindowCast()) common |= ProjectionMode.WINDOW_APP;
@@ -1713,6 +1749,7 @@ public class IccoaManager {
             int selection = mode.choose(common);
             commonModes = common;
             mirrorPhone = null;
+            simpleLauncherActive = false;
             displayDetails = "";
             chosenMode = selection;
             negotiationEpoch = epoch;
