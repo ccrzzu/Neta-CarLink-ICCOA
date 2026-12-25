@@ -200,6 +200,7 @@ public class IccoaManager {
     }
 
     public boolean isRunning() { return sdkReady || guard.initializing(); }
+    public boolean isSessionActive() { return sessionActive; }
     public boolean isEnding() { return guard.ending || guard.paused; }
 
     private void traceUsb(String event) {
@@ -729,6 +730,21 @@ public class IccoaManager {
         }
     }
 
+    /**
+     * Stop decoding before the current SurfaceView is detached. Waiting until
+     * surfaceDestroyed lets MediaCodec render into an obsolete surface and can stall
+     * the next window for several seconds.
+     */
+    public void pauseCastForSurfaceMove() {
+        if (!castStarted) return;
+        pauseCastQuietly();
+        castStarted = false;
+        castWindowProvider = null;
+        frameReady = false;
+        ++castGeneration;
+        log("pauseCast before surface move");
+    }
+
     /** Surface was destroyed while moving the single SDK view between Activity and overlay. */
     public void onDisplaySurfaceDestroyed(Object provider) {
         if (windowProvider != provider && castWindowProvider != provider) return;
@@ -818,6 +834,12 @@ public class IccoaManager {
         int appId = displayAppId >= 0 ? displayAppId : lastDisplayAppId;
         if (phone == null || phone.isEmpty() || !DisplayResumePolicy.rememberApp(appId)) return;
         restoreDisplayApp(phone, appId, reason);
+    }
+
+    public void retryMirrorRequest() {
+        if (!isMirrorOutput() || !sessionActive || isEnding()) return;
+        mirrorRequested = -1;
+        requestMirror(getSessionEpoch());
     }
 
     private void restoreDisplayApp(String phone, int appId, String reason) {

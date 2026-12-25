@@ -158,8 +158,8 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTop"
-            android:resizeableActivity="true"
-            android:theme="@style/AppTheme" />
+            android:resizeableActivity="false"
+            android:theme="@style/AppTheme.Fullscreen" />
 
         <activity
             android:name=".app.UsbAttachedActivity"

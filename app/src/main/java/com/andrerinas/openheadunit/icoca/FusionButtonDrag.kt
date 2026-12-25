@@ -20,7 +20,8 @@ internal class ButtonAxis(container: Int, button: Int, inset: Float) {
 internal class FusionButtonDrag(
     private val host: View,
     private val button: View,
-    private val prefs: SharedPreferences
+    private val prefs: SharedPreferences,
+    handles: List<View> = listOf(button),
 ) {
     private val slop = ViewConfiguration.get(button.context).scaledTouchSlop
     private val inset = 8f * button.resources.displayMetrics.density
@@ -30,6 +31,7 @@ internal class FusionButtonDrag(
     private var originY = 0f
     private var dragging = false
     private var cancelled = false
+    private var activeHandle: View? = null
     private fun horizontal() = ButtonAxis(host.width, button.width, inset)
     private fun vertical() = ButtonAxis(host.height, button.height, inset)
 
@@ -45,42 +47,48 @@ internal class FusionButtonDrag(
         }
         host.addOnLayoutChangeListener(reposition)
         button.addOnLayoutChangeListener(reposition)
-        button.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = event.rawX
-                    startY = event.rawY
-                    originX = view.x
-                    originY = view.y
-                    cancelled = false
-                    dragging = false
-                    view.isPressed = true
-                }
-                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
-                    cancelled = true
-                    dragging = false
-                    view.isPressed = false
-                    restore()
-                }
-                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (!cancelled) {
-                    val dx = event.rawX - startX
-                    val dy = event.rawY - startY
-                    if (abs(dx) > slop || abs(dy) > slop) dragging = true
-                    if (dragging) {
-                        view.x = horizontal().limit(originX + dx)
-                        view.y = vertical().limit(originY + dy)
-                    }
-                    if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        view.isPressed = false
-                        if (dragging) {
-                            prefs.edit().putFloat("toggle_x", horizontal().fraction(view.x))
-                                .putFloat("toggle_y", vertical().fraction(view.y)).apply()
-                        } else view.performClick()
+        handles.forEach { handle ->
+            handle.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = event.rawX
+                        startY = event.rawY
+                        originX = button.x
+                        originY = button.y
+                        cancelled = false
                         dragging = false
+                        activeHandle = view
+                        view.isPressed = true
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                        cancelled = true
+                        dragging = false
+                        view.isPressed = false
+                        activeHandle = null
+                        restore()
+                    }
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (!cancelled) {
+                        val dx = event.rawX - startX
+                        val dy = event.rawY - startY
+                        if (abs(dx) > slop || abs(dy) > slop) dragging = true
+                        if (dragging) {
+                            button.x = horizontal().limit(originX + dx)
+                            button.y = vertical().limit(originY + dy)
+                        }
+                        if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            view.isPressed = false
+                            if (dragging) {
+                                prefs.edit().putFloat("toggle_x", horizontal().fraction(button.x))
+                                    .putFloat("toggle_y", vertical().fraction(button.y)).apply()
+                            } else activeHandle?.performClick()
+                            dragging = false
+                            activeHandle = null
+                        }
                     }
                 }
+                true
             }
-            true
         }
     }
 }

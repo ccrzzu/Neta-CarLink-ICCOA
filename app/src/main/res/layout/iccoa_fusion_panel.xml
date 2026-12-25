@@ -4,48 +4,64 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:layout_gravity="start"
-    android:background="#FFFFFFFF"
+    android:background="@android:color/transparent"
     android:clickable="true"
     android:orientation="vertical"
     android:visibility="gone">
 
     <LinearLayout
+        android:id="@+id/fusion_header"
         android:layout_width="match_parent"
         android:layout_height="64dp"
-        android:background="@drawable/fusion_list_header"
+        android:background="@android:color/transparent"
         android:gravity="center_vertical"
-        android:paddingStart="16dp"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
         android:paddingEnd="8dp">
 
         <ImageView
             android:id="@+id/fusion_phone_icon"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:adjustViewBounds="true"
             android:contentDescription="@null"
             android:scaleType="fitCenter" />
 
-        <TextView
-            android:id="@+id/fusion_heading"
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="手机应用"
-            android:textColor="#FF111111"
-            android:textSize="20sp" />
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="2dp"
+            android:layout_weight="1">
 
-        <TextView
-            android:id="@+id/fusion_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#FF777777"
-            android:textSize="13sp" />
+            <TextView
+                android:id="@+id/fusion_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="手机应用"
+                android:textColor="#FFFFFFFF"
+                android:fontFamily="sans-serif-medium"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/fusion_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:ellipsize="marquee"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:freezesText="false"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:scrollHorizontally="true"
+                android:singleLine="true"
+                android:textColor="#D0E2ECFA"
+                android:textSize="13sp"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <ImageButton
             android:id="@+id/fusion_refresh"
@@ -53,8 +69,10 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/fusion_refresh"
-            android:src="@android:drawable/ic_popup_sync"
-            android:tint="#FF444444" />
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_fusion_refresh"
+            android:tint="#FFFFFFFF" />
 
         <ImageButton
             android:id="@+id/fusion_close"
@@ -62,8 +80,10 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/fusion_close"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
-            android:tint="#FF444444" />
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_capsule_close"
+            android:tint="#FFFFFFFF" />
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView

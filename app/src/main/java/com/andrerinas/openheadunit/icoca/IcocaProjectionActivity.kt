@@ -5,7 +5,10 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -20,9 +23,9 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -67,10 +70,22 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var seamBot: View? = null
     private var hintView: View? = null
     private var projectionContainer: FrameLayout? = null
+    private var projectionHost: FrameLayout? = null
+    private var overlaySideCards: android.widget.LinearLayout? = null
+    private var overlayWallpaper: View? = null
+    private var fusionPanel: FusionPanel? = null
     private var rootView: View? = null
     private val ambientDrawable = AmbientMeshDrawable()
     private var lastBaseTopColor: Int = Color.rgb(24, 29, 42)
     private var lastBaseBotColor: Int = Color.rgb(16, 20, 28)
+    private var lastAccentLeft: Int = Color.rgb(74, 118, 224)
+    private var lastAccentRight: Int = Color.rgb(154, 96, 218)
+    private var lastAccentMid: Int = Color.rgb(52, 168, 154)
+    private var overlayCardsDocked: Boolean = false
+    private var overlayBackdropApplied: Boolean = false
+    private var musicCardHomeParams: ViewGroup.LayoutParams? = null
+    private var clockCardHomeParams: ViewGroup.LayoutParams? = null
+    private var envCardHomeParams: ViewGroup.LayoutParams? = null
 
     // Top-zone multi-mode views (MODE_DUAL / MODE_CLOCK / MODE_HIDDEN)
     private var topCardsContainer: View? = null
@@ -95,6 +110,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var envGeo: TextView? = null
     private var infoCapsule: View? = null
     private var clockParticleWave: MusicParticleWaveView? = null
+    private var navCard: View? = null
+    private var navParticleWave: MusicParticleWaveView? = null
+    private var navDirection: ImageView? = null
+    private var navStatus: TextView? = null
+    private var navTitle: TextView? = null
+    private var navSubtitle: TextView? = null
+    private var navDetail: TextView? = null
+    private var lastNavCardVisible: Boolean = false
     private var musicSource: TextView? = null
     private var musicTitle: TextView? = null
     private var musicArtist: TextView? = null
@@ -137,6 +160,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             bridge.sdkDisplayHost.checkHealth()
             updateClockAndDate()
             rootView?.let { updateWindow(it) }
+            updateOverlayBackdrop()
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastAmbientSampleMs >= 2000L) {
                 sampleAmbientOnce(force = false)
@@ -152,12 +176,16 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
         bridge = App.provide(this).icocaBridge
         rootView = findViewById(R.id.icoca_root)
+        applySystemUiMode()
         topZone = findViewById(R.id.top_ambient_zone)
         bottomSpacer = findViewById(R.id.bottom_ambient_spacer)
         seamTop = findViewById(R.id.seam_top)
         seamBot = findViewById(R.id.seam_bot)
         hintView = findViewById(R.id.icoca_hint)
         projectionContainer = findViewById(R.id.projection_container)
+        projectionHost = findViewById(R.id.projection_host)
+        overlaySideCards = findViewById(R.id.overlay_side_cards)
+        overlayWallpaper = findViewById(R.id.overlay_wallpaper)
         projectionContainer?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             bridge.sdkDisplayHost.activityLayoutChanged(this)
         }
@@ -166,11 +194,13 @@ class IcocaProjectionActivity : AppCompatActivity() {
             requireNotNull(projectionContainer),
             findViewById(R.id.projection_host),
         )
-        val fusionPanel = FusionPanel(this, bridge.manager.fusion) {
-            bridge.sdkDisplayHost.beginClassicReconnect()
-            settings.projectionMode = ProjectionMode.CLASSIC
-            bridge.reconnectForModeChange()
-            Toast.makeText(this, R.string.iccoa_mode_saved, Toast.LENGTH_LONG).show()
+        fusionPanel = FusionPanel(this, bridge.manager.fusion) { listOpen ->
+            bridge.sdkDisplayHost.setFusionAppListOpen(listOpen)
+            updateOverlayBackdrop()
+        }
+        bridge.sdkDisplayHost.onUserRequestedFullscreenChanged = { fullscreen ->
+            fusionPanel?.onWindowFullscreen(fullscreen)
+            updateOverlayBackdrop()
         }
 
         topCardsContainer = findViewById(R.id.top_cards_container)
@@ -194,6 +224,13 @@ class IcocaProjectionActivity : AppCompatActivity() {
         envGeo = findViewById(R.id.env_geo)
         infoCapsule = findViewById(R.id.info_capsule)
         clockParticleWave = findViewById(R.id.clock_particle_wave)
+        navCard = findViewById(R.id.nav_card)
+        navParticleWave = findViewById(R.id.nav_particle_wave)
+        navDirection = findViewById(R.id.nav_direction)
+        navStatus = findViewById(R.id.nav_status)
+        navTitle = findViewById(R.id.nav_title)
+        navSubtitle = findViewById(R.id.nav_subtitle)
+        navDetail = findViewById(R.id.nav_detail)
         musicSource = findViewById(R.id.music_source)
         musicTitle = findViewById(R.id.music_title)
         musicArtist = findViewById(R.id.music_artist)
@@ -222,6 +259,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
             setAudioReactive(false)
             setParticleDensity(0.52f)
             setMotionOffset(0.79f)
+            setPlaying(true)
+        }
+        navParticleWave?.apply {
+            setAudioReactive(false)
+            setParticleDensity(0.5f)
+            setMotionOffset(0.31f)
             setPlaying(true)
         }
 
@@ -385,8 +428,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 }
                 launch {
                     bridge.manager.fusion.state.collect { state ->
-                        fusionPanel.render(state)
+                        fusionPanel?.render(state)
                         bridge.sdkDisplayHost.onFusionState(state)
+                        updateOverlayBackdrop()
                     }
                 }
                 launch {
@@ -403,6 +447,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 launch {
                     bridge.music.collect { info ->
                         renderMusicInfo(info)
+                    }
+                }
+                launch {
+                    bridge.navigation.collect { info ->
+                        renderOverlayNavCard(info)
                     }
                 }
             }
@@ -562,7 +611,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             cornerRadius = cardRadius
             setStroke(strokePx, cardStrokeColor)
         }
-        listOf(musicCard, envCard, infoCapsule, pureClockCard).forEach { card ->
+        listOf(musicCard, envCard, infoCapsule, pureClockCard, navCard).forEach { card ->
             card?.background = makeGlass()
             card?.elevation = elevPx
         }
@@ -584,6 +633,13 @@ class IcocaProjectionActivity : AppCompatActivity() {
         clockSub?.setTextColor(accent)
         dateSolar?.setTextColor(primaryText)
         dateLunar?.setTextColor(secondaryText)
+        navStatus?.setTextColor(accent)
+        navTitle?.setTextColor(primaryText)
+        navSubtitle?.setTextColor(secondaryText)
+        navDetail?.setTextColor(secondaryText)
+        if (navDirection?.drawable != null && navDirection?.tag != NAV_ICON_BITMAP) {
+            navDirection?.imageTintList = ColorStateList.valueOf(primaryText)
+        }
         pureClockTime?.setTextColor(primaryText)
         pureClockDate?.setTextColor(primaryText)
         pureClockSub?.setTextColor(accent)
@@ -593,6 +649,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicParticleWave?.setAccentColor(accent)
         envParticleWave?.setAccentColor(accent)
         clockParticleWave?.setAccentColor(accent)
+        navParticleWave?.setAccentColor(accent)
 
         val controlPillBg = if (isLight) Color.argb(122, 255, 255, 255) else Color.argb(38, 255, 255, 255)
         val controlPillStroke = if (isLight) Color.argb(130, 255, 255, 255) else Color.argb(32, 255, 255, 255)
@@ -637,6 +694,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     private fun sampleAmbientOnce(force: Boolean = false) {
+        if (bridge.sdkDisplayHost.overlayBackdropVisible()) return
         val current = renderer as? SurfaceView ?: return
         if (android.os.Build.VERSION.SDK_INT < 24 || !current.holder.surface.isValid) return
         lastAmbientSampleMs = android.os.SystemClock.elapsedRealtime()
@@ -654,6 +712,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     private fun applyAmbientFrame(bmp: Bitmap, force: Boolean) {
+        if (bridge.sdkDisplayHost.overlayBackdropVisible()) {
+            bmp.recycle()
+            return
+        }
         try {
             val topColor = averageRegion(bmp, 2, 0, 62, 2)
             val botColor = averageRegion(bmp, 2, 30, 62, 32)
@@ -673,6 +735,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
             val midAccent = averageRegion(bmp, 20, 22, 44, 32)
             lastBaseTopColor = topColor
             lastBaseBotColor = botColor
+            lastAccentLeft = leftAccent
+            lastAccentRight = rightAccent
+            lastAccentMid = midAccent
             ambientInitialized = true
 
             if (rootView?.background !== ambientDrawable) {
@@ -716,10 +781,159 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun isNearlyBlack(c: Int): Boolean =
         Color.red(c) < 8 && Color.green(c) < 8 && Color.blue(c) < 8
 
+    private fun updateOverlayBackdrop() {
+        val show = bridge.sdkDisplayHost.overlayBackdropVisible()
+        val host = projectionHost
+        val stage = projectionContainer
+        if (show) {
+            host?.setBackgroundColor(Color.TRANSPARENT)
+            stage?.setBackgroundColor(Color.TRANSPARENT)
+            (host?.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+            overlayWallpaper?.visibility = View.VISIBLE
+            ambientDrawable.pauseDrift()
+            if (!overlayBackdropApplied) {
+                applyCardTheme(isLight = false)
+                overlayBackdropApplied = true
+                refreshEnvWeatherIfNeeded()
+            }
+            dockOverlayCards(bridge.sdkDisplayHost.overlayCardsVisible())
+            renderOverlayNavCard(bridge.navigation.value)
+        } else if (overlayCardsDocked || overlayBackdropApplied) {
+            overlayBackdropApplied = false
+            overlayWallpaper?.visibility = View.GONE
+            dockOverlayCards(false)
+            renderOverlayNavCard(bridge.navigation.value)
+            host?.setBackgroundColor(Color.rgb(16, 23, 34))
+            stage?.setBackgroundColor(Color.BLACK)
+            if (rootView?.background === ambientDrawable) {
+                ambientDrawable.startDrift()
+            }
+        }
+    }
+
+    private fun dockOverlayCards(show: Boolean) {
+        val stack = overlaySideCards ?: return
+        val home = topCardsContainer as? android.widget.LinearLayout ?: return
+        val music = musicCard ?: return
+        val clock = infoCapsule ?: return
+        val weather = envCard ?: return
+        if (show == overlayCardsDocked) {
+            stack.visibility = if (show) View.VISIBLE else View.GONE
+            renderOverlayNavCard(bridge.navigation.value)
+            return
+        }
+        if (show) {
+            musicCardHomeParams = music.layoutParams
+            clockCardHomeParams = clock.layoutParams
+            envCardHomeParams = weather.layoutParams
+            (music.parent as? ViewGroup)?.removeView(music)
+            (clock.parent as? ViewGroup)?.removeView(clock)
+            (weather.parent as? ViewGroup)?.removeView(weather)
+            stack.addView(
+                clock,
+                android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dpToPx(OverlaySideCardsPolicy.CLOCK_HEIGHT_DP.toFloat()).toInt(),
+                ).apply { bottomMargin = dpToPx(OverlaySideCardsPolicy.GAP_DP.toFloat()).toInt() },
+            )
+            stack.addView(
+                weather,
+                android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dpToPx(OverlaySideCardsPolicy.WEATHER_HEIGHT_DP.toFloat()).toInt(),
+                ).apply { bottomMargin = dpToPx(OverlaySideCardsPolicy.GAP_DP.toFloat()).toInt() },
+            )
+            stack.addView(
+                music,
+                android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dpToPx(OverlaySideCardsPolicy.MUSIC_HEIGHT_DP.toFloat()).toInt(),
+                ),
+            )
+            stack.visibility = View.VISIBLE
+            overlayCardsDocked = true
+        } else {
+            stack.removeView(music)
+            stack.removeView(clock)
+            stack.removeView(weather)
+            stack.visibility = View.GONE
+            home.addView(music, 0, musicCardHomeParams ?: music.layoutParams)
+            home.addView(weather, home.childCount.coerceAtMost(2), envCardHomeParams ?: weather.layoutParams)
+            home.addView(clock, clockCardHomeParams ?: clock.layoutParams)
+            overlayCardsDocked = false
+        }
+        renderOverlayNavCard(bridge.navigation.value)
+    }
+
+    private fun renderOverlayNavCard(info: UCarCommon.NavigationInfo?) {
+        val card = navCard ?: return
+        val content = OverlayNavCardPolicy.content(
+            navigating = info?.isNavigating == true,
+            title1 = info?.title1,
+            title2 = info?.title2,
+            distance = info?.distance,
+            distanceUnit = info?.distanceUnit,
+            operation = info?.operation,
+            where = info?.where,
+        )
+        val show = overlayCardsDocked && content.visible
+        card.visibility = if (show) View.VISIBLE else View.GONE
+        if (show != lastNavCardVisible) {
+            lastNavCardVisible = show
+            AppLog.i("ICCOA overlay nav card visible=$show title=${content.title}")
+        }
+        if (!show) return
+        navTitle?.text = content.title
+        bindNavLine(navSubtitle, content.subtitle)
+        bindNavLine(navDetail, content.detail)
+        bindNavDirection(info?.directionIcon)
+    }
+
+    private fun bindNavLine(view: TextView?, value: String?) {
+        if (view == null) return
+        if (value.isNullOrBlank()) {
+            view.visibility = View.GONE
+        } else {
+            view.text = value
+            view.visibility = View.VISIBLE
+        }
+    }
+
+    private fun bindNavDirection(bytes: ByteArray?) {
+        val icon = navDirection ?: return
+        val bitmap = bytes?.takeIf { it.isNotEmpty() }?.let {
+            runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+        }
+        if (bitmap != null) {
+            icon.setImageBitmap(bitmap)
+            icon.imageTintList = null
+            icon.colorFilter = ColorMatrixColorFilter(
+                ColorMatrix(
+                    floatArrayOf(
+                        -1f, 0f, 0f, 0f, 255f,
+                        0f, -1f, 0f, 0f, 255f,
+                        0f, 0f, -1f, 0f, 255f,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+            icon.tag = NAV_ICON_BITMAP
+        } else {
+            icon.setImageResource(R.drawable.ic_capsule_nav)
+            icon.colorFilter = null
+            icon.imageTintList = ColorStateList.valueOf(
+                if (isLightAmbient) Color.argb(242, 18, 24, 48) else Color.argb(245, 255, 255, 255),
+            )
+            icon.tag = NAV_ICON_FALLBACK
+        }
+    }
+
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
+        updateOverlayBackdrop()
         val proj = findViewById<View>(R.id.projection_host)
-        val showAmbient = ProjectionLayout.showCards(rootW, rootH, settings.showTopCards)
+        val overlayBackdrop = bridge.sdkDisplayHost.overlayBackdropVisible()
+        val showAmbient = !overlayBackdrop && ProjectionLayout.showCards(rootW, rootH, settings.showTopCards)
         val targetProjH = ProjectionLayout.stageHeight(rootW, rootH, settings.showTopCards)
         val vis = if (showAmbient) View.VISIBLE else View.GONE
         topZone?.visibility = vis
@@ -796,6 +1010,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         ambientLocked = false
         bridge.sdkDisplayHost.configurationChanged()
+        applySystemUiMode()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -840,7 +1055,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         bridge.sdkDisplayHost.activityFocusChanged(this, hasFocus)
-        if (hasFocus) applySystemUiMode()
+        applySystemUiMode()
     }
 
     private var carGpsListener: android.location.LocationListener? = null
@@ -991,13 +1206,21 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         bridge.sdkDisplayHost.activityResumed(this)
+        fusionPanel?.onHostResume()
         applySystemUiMode()
-        ambientDrawable.startDrift()
+        if (bridge.sdkDisplayHost.overlayBackdropVisible()) {
+            ambientDrawable.pauseDrift()
+        } else {
+            ambientDrawable.startDrift()
+        }
         musicParticleWave?.startAnimation()
         envParticleWave?.startAnimation()
         clockParticleWave?.startAnimation()
+        navParticleWave?.startAnimation()
         startCarGpsForwarding()
-        if (settings.showTopCards) refreshEnvWeatherIfNeeded()
+        if (settings.showTopCards || bridge.sdkDisplayHost.overlayBackdropVisible()) {
+            refreshEnvWeatherIfNeeded()
+        }
     }
 
     override fun onPause() {
@@ -1007,6 +1230,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicParticleWave?.stopAnimation()
         envParticleWave?.stopAnimation()
         clockParticleWave?.stopAnimation()
+        navParticleWave?.stopAnimation()
         stopCarGpsForwarding()
     }
 
@@ -1031,6 +1255,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             updateSplitLayout(w, h)
             AppLog.i("ICCOA window ${root.width}x${root.height} usable ${w}x$h cards=${ProjectionLayout.showCards(w,h, settings.showTopCards)}")
         }
+        restoreProjectionFullscreen()
     }
 
     private fun applySystemUiMode() {
@@ -1043,12 +1268,89 @@ class IcocaProjectionActivity : AppCompatActivity() {
         ) {
             updateWindow(root)
         }
+        restoreProjectionFullscreen()
+    }
+
+    private fun restoreProjectionFullscreen() {
+        val display = physicalDisplaySize()
+        val decor = window.decorView
+        val windowWidth = decor.width.takeIf { it > 0 } ?: rootView?.width ?: 0
+        val windowHeight = decor.height.takeIf { it > 0 } ?: rootView?.height ?: 0
+        if (!ProjectionWindowPolicy.needsFullscreenRestore(
+                windowWidth,
+                windowHeight,
+                display.first,
+                display.second,
+            )
+        ) {
+            pinProjectionContent(display)
+            return
+        }
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        )
+        window.setLayout(display.first, display.second)
+        window.attributes = window.attributes.apply {
+            width = display.first
+            height = display.second
+            x = 0
+            y = 0
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        }
+        pinProjectionContent(display)
+        AppLog.i(
+            "ICCOA keep projection fullscreen window=${windowWidth}x$windowHeight " +
+                "display=${display.first}x${display.second}",
+        )
+    }
+
+    private fun pinProjectionContent(display: Pair<Int, Int>) {
+        val root = rootView ?: return
+        val loc = IntArray(2)
+        window.decorView.getLocationOnScreen(loc)
+        val frame = ProjectionWindowPolicy.pinnedFrame(
+            containerScreenX = loc[0],
+            containerScreenY = loc[1],
+            containerWidth = window.decorView.width.takeIf { it > 0 } ?: root.width,
+            containerHeight = window.decorView.height.takeIf { it > 0 } ?: root.height,
+            displayWidth = display.first,
+            displayHeight = display.second,
+        )
+        val lp = root.layoutParams
+        if (frame.pinned) {
+            if (lp.width != frame.width || lp.height != frame.height) {
+                lp.width = frame.width
+                lp.height = frame.height
+                root.layoutParams = lp
+            }
+        } else if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            lp.height != ViewGroup.LayoutParams.MATCH_PARENT
+        ) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            root.layoutParams = lp
+        }
+        root.translationX = frame.translationX.toFloat()
+        root.translationY = frame.translationY.toFloat()
+        (root.parent as? ViewGroup)?.clipChildren = false
+        (window.decorView as? ViewGroup)?.clipChildren = false
+        bridge.sdkDisplayHost.activityLayoutChanged(this)
+    }
+
+    private fun physicalDisplaySize(): Pair<Int, Int> {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (display ?: windowManager.defaultDisplay).getRealMetrics(metrics)
+        return metrics.widthPixels to metrics.heightPixels
     }
 
     companion object {
         private const val MODE_DUAL = 0
         private const val MODE_CLOCK = 1
         private const val MODE_HIDDEN = 2
+        private const val NAV_ICON_BITMAP = "nav-icon-bitmap"
+        private const val NAV_ICON_FALLBACK = "nav-icon-fallback"
         const val EXTRA_OPEN_FROM_WINDOW = "open_from_window"
 
         @Volatile

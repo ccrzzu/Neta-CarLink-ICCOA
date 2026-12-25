@@ -17,7 +17,7 @@ import android.widget.TextView
 import com.miauto.app.PhoneApp
 import kotlin.math.roundToInt
 
-/** Reference-APK style large app icon and caption on the white app-list page. */
+/** Large app icon and caption on the fusion app-list page. */
 internal class FusionShortcut(context: Context) : LinearLayout(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
@@ -25,6 +25,7 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
         set(value) {
             if (field == value) return
             field = value
+            background = shortcutBackground()
             requestLayout()
         }
 
@@ -39,14 +40,7 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER
         isFocusable = true
         isClickable = true
-        background = RippleDrawable(
-            ColorStateList.valueOf(0x22000000),
-            null,
-            GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(0xffffffff.toInt())
-            },
-        )
+        background = shortcutBackground()
 
         icon.scaleType = ImageView.ScaleType.FIT_CENTER
         icon.outlineProvider = object : ViewOutlineProvider() {
@@ -82,7 +76,7 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(0xff171717.toInt())
+            setTextColor(0xffffffff.toInt())
         }
         addView(caption, LayoutParams(-1, -2))
     }
@@ -91,10 +85,12 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val captionHeight = caption.lineHeight.coerceAtLeast(dp(20))
-        val availableHeight = (height - captionHeight - dp(12)).coerceAtLeast(dp(28))
-        val availableWidth = (width - dp(16)).coerceAtLeast(dp(28))
+        val availableHeight =
+            (height - captionHeight - dp(if (compact) 6 else 12)).coerceAtLeast(dp(28))
+        val availableWidth =
+            (width - dp(if (compact) 12 else 16)).coerceAtLeast(dp(28))
         val fit = minOf(availableWidth, availableHeight)
-        // The window sidebar has its own compact icon ceiling, independent of the full-screen grid.
+        // Keep the window icons small; the narrower four-column sidebar tightens their spacing.
         val factor = if (compact) 0.58f else 0.72f
         val maxIcon = dp(if (compact) 40 else 92)
         val size = minOf((fit * factor).roundToInt(), maxIcon).coerceAtLeast(dp(24))
@@ -112,7 +108,12 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
 
     fun show(app: PhoneApp, bitmap: Bitmap?, pinned: Boolean, active: Boolean) {
         caption.text = app.label
-        caption.setTextColor(if (active) 0xff146fd4.toInt() else 0xff171717.toInt())
+        caption.setTextColor(
+            when {
+                active -> 0xff9dccff.toInt()
+                else -> 0xffffffff.toInt()
+            },
+        )
         pin.visibility = if (pinned) VISIBLE else GONE
         contentDescription = if (pinned) "${app.label} · 已置顶" else app.label
         icon.setImageBitmap(bitmap)
@@ -128,4 +129,13 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
             }
         }
     }
+
+    private fun shortcutBackground() = RippleDrawable(
+        ColorStateList.valueOf(0x33ffffff),
+        null,
+        GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(0x22ffffff)
+        },
+    )
 }

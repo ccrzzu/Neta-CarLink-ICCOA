@@ -1,11 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/icoca_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="bottom"
     android:background="#FF1A1E24">
+
+    <ImageView
+        android:id="@+id/overlay_wallpaper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_overlay_wallpaper"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/icoca_stage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:gravity="bottom">
 
     <!-- Top ambient zone: FrameLayout holding the dual cards + subtle show/hide toggle -->
     <FrameLayout
@@ -477,20 +491,54 @@
 
         <include layout="@layout/iccoa_fusion_panel" />
 
-        <androidx.appcompat.widget.AppCompatImageButton
-            android:id="@+id/fusion_toggle"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
+        <LinearLayout
+            android:id="@+id/fusion_dock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="bottom|left"
             android:layout_marginLeft="16dp"
             android:layout_marginBottom="80dp"
-            android:padding="14dp"
-            android:scaleType="fitCenter"
-            android:background="@drawable/fusion_toggle_background"
-            android:elevation="6dp"
-            android:contentDescription="@string/fusion_apps"
-            app:srcCompat="@drawable/ic_fusion_home"
-            android:visibility="gone" />
+            android:background="@drawable/bg_fusion_dock_capsule"
+            android:clickable="true"
+            android:elevation="12dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/fusion_mode_switch"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="@drawable/bg_fusion_dock_action"
+                android:contentDescription="@string/fusion_window_switch"
+                android:padding="16dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_fusion_to_window"
+                app:tint="#F2FFFFFF" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/fusion_mode_switch_alt"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_fusion_dock_action"
+                android:contentDescription="@string/fusion_mirror_switch"
+                android:padding="16dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_fusion_to_mirror"
+                app:tint="#F2FFFFFF" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/fusion_toggle"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_fusion_dock_action"
+                android:contentDescription="@string/fusion_apps"
+                android:padding="16dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_fusion_home" />
+        </LinearLayout>
     </FrameLayout>
 
     <!-- Bottom clearance (40dp) right past Neta S card bottom rounded corners -->
@@ -500,4 +548,101 @@
         android:layout_height="40dp"
         android:visibility="gone" />
 
-</LinearLayout>
+    </LinearLayout>
+
+    <!-- Window/mirror/fusion-idle cards stay on the Activity wallpaper.
+         Order: navigation, clock, weather, music. -->
+    <LinearLayout
+        android:id="@+id/overlay_side_cards"
+        android:layout_width="340dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="16dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:id="@+id/nav_card"
+            android:layout_width="match_parent"
+            android:layout_height="156dp"
+            android:layout_marginBottom="12dp"
+            android:clipToOutline="true"
+            android:visibility="gone">
+
+            <com.andrerinas.openheadunit.icoca.MusicParticleWaveView
+                android:id="@+id/nav_particle_wave"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp">
+
+                <ImageView
+                    android:id="@+id/nav_direction"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_capsule_nav" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/nav_status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:text="● 导航中"
+                        android:textColor="#99FFFFFF"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/nav_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="导航中"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/nav_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:textColor="#E0E8F0FF"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/nav_detail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:textColor="#B8E2E8F8"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+</FrameLayout>

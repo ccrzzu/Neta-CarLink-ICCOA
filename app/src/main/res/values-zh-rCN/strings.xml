@@ -1062,8 +1062,8 @@
     <string name="diagnostic_open_report">打开报告</string>
     <string name="diagnostic_no_viewer">报告已保存，车机无法打开此文本文件。</string>
     <string-array name="iccoa_modes">
-        <item>经典投屏（默认）</item>
-        <item>融合投屏（应用全屏）</item>
+        <item>经典投屏</item>
+        <item>融合投屏（应用全屏）（默认）</item>
         <item>融合投屏（应用小窗）</item>
         <item>手机镜像</item>
     </string-array>
@@ -1078,6 +1078,8 @@
     <string name="fusion_unpinned">已取消置顶</string>
     <string name="fusion_apps">应用</string>
     <string name="fusion_window_switch">切换到融合小窗</string>
+    <string name="fusion_fullscreen_switch">切换到融合全屏</string>
+    <string name="fusion_mirror_switch">切换到手机镜像</string>
     <string name="fusion_refresh">刷新</string>
     <string name="fusion_title">手机应用</string>
     <string name="fusion_close">关闭</string>

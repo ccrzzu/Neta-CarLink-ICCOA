@@ -83,7 +83,14 @@ class Settings(private val context: Context) {
         set(value) = prefs.edit().putBoolean("resumeCalls", value).apply()
 
     var projectionMode: com.miauto.app.ProjectionMode
-        get() = com.miauto.app.ProjectionMode.from(prefs.getString("iccoa-work-mode", null))
+        get() {
+            val stored = prefs.getString("iccoa-work-mode", null)
+            return if (stored == null) {
+                com.miauto.app.ProjectionMode.FULL
+            } else {
+                com.miauto.app.ProjectionMode.from(stored)
+            }
+        }
         set(value) = prefs.edit().putString("iccoa-work-mode", value.name).apply()
 
     var showTopCards: Boolean

@@ -6,10 +6,10 @@ import org.junit.Test
 class FusionGridTest {
     @Test fun windowGridNeverChangesWithTransientOrientation() {
         val window = ProjectionMode.WINDOW_APP
-        assertEquals(3, fusionColumns(window, landscape = true))
-        assertEquals(3, fusionColumns(window, landscape = false))
-        assertEquals(6, fusionRows(window, landscape = true))
-        assertEquals(6, fusionRows(window, landscape = false))
+        assertEquals(4, fusionColumns(window, landscape = true))
+        assertEquals(4, fusionColumns(window, landscape = false))
+        assertEquals(4, fusionRows(window, landscape = true))
+        assertEquals(4, fusionRows(window, landscape = false))
     }
 
     @Test fun fullScreenGridUsesFixedLandscapeAndPortraitCounts() {

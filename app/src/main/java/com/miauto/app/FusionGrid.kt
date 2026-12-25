@@ -10,13 +10,13 @@ internal data class FusionGrid(val columns: Int, val rows: Int) {
 }
 
 internal fun fusionColumns(mode: Int, landscape: Boolean): Int = when {
-    mode == ProjectionMode.WINDOW_APP -> 3
+    mode == ProjectionMode.WINDOW_APP -> 4
     landscape -> 8
     else -> 5
 }
 
 internal fun fusionRows(mode: Int, landscape: Boolean): Int = when {
-    mode == ProjectionMode.WINDOW_APP -> 6
+    mode == ProjectionMode.WINDOW_APP -> 4
     landscape -> 5
     else -> 7
 }

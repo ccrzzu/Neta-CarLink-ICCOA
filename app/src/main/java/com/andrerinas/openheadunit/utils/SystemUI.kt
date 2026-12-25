@@ -102,6 +102,10 @@ object SystemUI {
 
         // Visual Polish: Background colors and Light/Dark icon appearance
         if (overlaySystemBars) {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 @Suppress("DEPRECATION")

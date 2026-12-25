@@ -43,6 +43,12 @@ class FusionController(context: android.content.Context) {
     }
 
     fun connect(epoch: Long, mode: Int, phone: String?, adapter: UCarAdapter) {
+        if (mode == ProjectionMode.MIRROR_BIT) {
+            if (state.value.epoch == epoch && state.value.mode == mode) return
+            close()
+            mutable.value = FusionState(epoch, mode)
+            return
+        }
         if (mode != ProjectionMode.FULL_APP && mode != ProjectionMode.WINDOW_APP) return
         if (state.value.epoch == epoch && session != null) return
         close()

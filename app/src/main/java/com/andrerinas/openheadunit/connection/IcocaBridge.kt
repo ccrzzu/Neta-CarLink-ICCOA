@@ -64,7 +64,9 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
 
     /** The underlying SDK facade. Public so projection / navigation code can reach raw APIs. */
     val manager = IccoaManager(appContext, this)
-    internal val sdkDisplayHost by lazy { SdkDisplayHost(appContext, this) }
+    private val sdkDisplayHostLazy = lazy { SdkDisplayHost(appContext, this) }
+    internal val sdkDisplayHost: SdkDisplayHost
+        get() = sdkDisplayHostLazy.value
     private val grants by lazy { IccoaUsbGrant(appContext, this) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingModeReconnect: Runnable? = null
@@ -116,6 +118,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
         AppLog.i("ICCOA: stop()")
         manager.stop()
         _state.update { it.copy(phase = Phase.Idle, pinCode = null, errorCode = null) }
+        notifyHostSessionEnded()
     }
 
     /**
@@ -200,6 +203,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
         AppLog.i("ICCOA: disconnectSession()")
         manager.disconnectSession()
         _state.update { it.copy(phase = Phase.Advertising, pinCode = null) }
+        notifyHostSessionEnded()
     }
 
     /**
@@ -301,6 +305,13 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
             syncPhone(true)
             connections.tryEmit(manager.sessionEpoch)
         }
+        if (prevPhase == Phase.Connected && phase != Phase.Connected) {
+            notifyHostSessionEnded()
+        }
+    }
+
+    private fun notifyHostSessionEnded() {
+        if (sdkDisplayHostLazy.isInitialized()) sdkDisplayHost.onSessionEnded()
     }
 
     // No replay: a background connection must not open a page when the driver returns.
@@ -326,10 +337,12 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
 
     override fun onNavigation(info: UCarCommon.NavigationInfo?) {
         _navigation.value = info
+        if (sdkDisplayHostLazy.isInitialized()) sdkDisplayHost.onCapsuleMediaChanged()
     }
 
     override fun onMusic(info: UCarCommon.MusicInfo?) {
         _music.value = info
+        if (sdkDisplayHostLazy.isInitialized()) sdkDisplayHost.onCapsuleMediaChanged()
     }
 
     /**

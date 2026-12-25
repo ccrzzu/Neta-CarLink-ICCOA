@@ -1060,4 +1060,7 @@
     <string name="iccoa_overlay_message">融合小窗和手機鏡像需要「顯示在其他應用程式上層」權限。未開啟時，投屏會退回全螢幕顯示。</string>
     <string name="iccoa_overlay_open">去開啟</string>
     <string name="iccoa_switching_classic">正在切換到經典投屏…</string>
+    <string name="fusion_window_switch">切換到融合小窗</string>
+    <string name="fusion_fullscreen_switch">切換到融合全螢幕</string>
+    <string name="fusion_mirror_switch">切換到手機鏡像</string>
 </resources>

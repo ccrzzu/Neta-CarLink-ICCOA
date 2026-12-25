@@ -1115,8 +1115,8 @@
     <string name="diagnostic_open_report">Open report</string>
     <string name="diagnostic_no_viewer">Report saved. This device could not open the text file.</string>
     <string-array name="iccoa_modes">
-        <item>Classic (default)</item>
-        <item>Fusion · full-screen app</item>
+        <item>Classic</item>
+        <item>Fusion · full-screen app (default)</item>
         <item>Fusion · windowed app</item>
         <item>Phone mirror</item>
     </string-array>
@@ -1131,6 +1131,8 @@
     <string name="fusion_unpinned">Unpinned</string>
     <string name="fusion_apps">Apps</string>
     <string name="fusion_window_switch">Switch to fusion window</string>
+    <string name="fusion_fullscreen_switch">Switch to fusion fullscreen</string>
+    <string name="fusion_mirror_switch">Switch to phone mirror</string>
     <string name="fusion_refresh">Refresh</string>
     <string name="fusion_title">Phone apps</string>
     <string name="fusion_close">Close</string>
