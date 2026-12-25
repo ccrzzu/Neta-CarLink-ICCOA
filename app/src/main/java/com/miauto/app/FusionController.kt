@@ -134,32 +134,96 @@ class FusionController(context: android.content.Context) {
         if (!before.canLaunch(epoch, id)) return
         val adapter = sdk ?: return
         val phone = device
-        val landscape = appContext.resources.displayMetrics.widthPixels >
+        val resourceLandscape = appContext.resources.displayMetrics.widthPixels >
             appContext.resources.displayMetrics.heightPixels
-        // Reference APK requests a portrait window when starting a fusion window on a
-        // landscape head unit. The two-argument overload defaults to true and breaks that path.
-        val useDefaultOrientation = before.mode != ProjectionMode.WINDOW_APP || !landscape
+        // Start in a phone window first. If the phone silently rejects it, launchApp retries
+        // with the opposite orientation and SdkDisplayHost keeps that stream in the floating frame.
+        val sdkOrientation = sdkOrientationState(adapter)
+        val landscape = sdkOrientation?.first?.not() ?: resourceLandscape
+        val sourcePortrait = sdkOrientation?.second ?: true
+        val useDefaultOrientation = ProjectionMode.useDefaultOrientation(
+            before.mode,
+            landscape,
+            sourcePortrait,
+        )
         mutable.value = before.copy(pending = id, status = "等待手机启动应用…")
         timeout = scope.launch {
-            val sent = withContext(Dispatchers.IO) {
-                ensureActive()
-                try {
-                    adapter.startApp(phone, id, useDefaultOrientation)
-                } catch (_: Exception) {
-                    false
-                }
-            }
+            val sent = startApp(adapter, phone, id, useDefaultOrientation)
             AppLog.i(
-                "Fusion epoch=$epoch startApp id=$id defaultOrientation=$useDefaultOrientation sent=$sent",
+                "Fusion epoch=$epoch startApp id=$id sourcePortrait=$sourcePortrait " +
+                    "defaultOrientation=$useDefaultOrientation sent=$sent",
             )
-            if (sent) delay(6000)
+            if (!sent) {
+                failPendingApp(epoch, id, sent)
+                return@launch
+            }
+            if (before.mode == ProjectionMode.WINDOW_APP) {
+                delay(WINDOW_CONFIRM_TIMEOUT_MS)
+                if (session !== scope || state.value.pending != id) return@launch
+                val fallbackOrientation = !useDefaultOrientation
+                AppLog.i(
+                    "Fusion epoch=$epoch app=$id no window confirmation; retry fullscreen stream " +
+                        "defaultOrientation=$fallbackOrientation",
+                )
+                val retried = startApp(adapter, phone, id, fallbackOrientation)
+                if (!retried) {
+                    failPendingApp(epoch, id, retried)
+                    return@launch
+                }
+                delay(APP_CONFIRM_TIMEOUT_MS - WINDOW_CONFIRM_TIMEOUT_MS)
+            } else {
+                delay(APP_CONFIRM_TIMEOUT_MS)
+            }
             if (session === scope && state.value.pending == id) {
-                mutable.value = state.value.launchFailed(id, sent)
-                AppLog.i("Fusion epoch=$epoch app=$id noConfirmation sent=$sent")
-                refreshIfNeeded(epoch)
+                failPendingApp(epoch, id, sent)
             }
         }
     }
+
+    private suspend fun startApp(
+        adapter: UCarAdapter,
+        phone: String,
+        id: Int,
+        useDefaultOrientation: Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        ensureActive()
+        try {
+            adapter.startApp(phone, id, useDefaultOrientation)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun failPendingApp(epoch: Long, id: Int, sent: Boolean) {
+        if (state.value.pending != id) return
+        mutable.value = state.value.launchFailed(id, sent)
+        AppLog.i("Fusion epoch=$epoch app=$id noConfirmation sent=$sent")
+        refreshIfNeeded(epoch)
+    }
+
+    /**
+     * [UCarAdapter.startApp] converts isUseDefaultOrientation using the configured car canvas
+     * and the last phone video-source orientation. Read both so the resulting phone command is
+     * always the raw window request, even right after a landscape app produced landscape video.
+     *
+     * @return carIsLandscape to sourceIsPortrait, or null if SDK internals are unavailable
+     */
+    private fun sdkOrientationState(adapter: UCarAdapter): Pair<Boolean, Boolean>? = runCatching {
+        val carConfig = adapter.javaClass.getDeclaredField("mCarConfig").apply {
+            isAccessible = true
+        }.get(adapter)
+        val carPortrait =
+            (carConfig.javaClass.getMethod("getVideoDisplayHeight").invoke(carConfig) as Int) >
+                (carConfig.javaClass.getMethod("getVideoDisplayWidth").invoke(carConfig) as Int)
+        val width = adapter.javaClass.getDeclaredField("mSourceWidth").apply {
+            isAccessible = true
+        }.getInt(adapter)
+        val height = adapter.javaClass.getDeclaredField("mSourceHeight").apply {
+            isAccessible = true
+        }.getInt(adapter)
+        val sourcePortrait = if (width > 0 && height > 0) height > width else carPortrait
+        (!carPortrait) to sourcePortrait
+    }.getOrNull()
 
     private fun refreshIfNeeded(epoch: Long) {
         if (refreshAgain && !state.value.loading && state.value.pending == null) {
@@ -183,5 +247,10 @@ class FusionController(context: android.content.Context) {
         if (next.pending == null) timeout?.cancel()
         mutable.value = next
         refreshIfNeeded(epoch)
+    }
+
+    private companion object {
+        const val WINDOW_CONFIRM_TIMEOUT_MS = 2_000L
+        const val APP_CONFIRM_TIMEOUT_MS = 6_000L
     }
 }

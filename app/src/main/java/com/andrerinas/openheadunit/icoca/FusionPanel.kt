@@ -1,7 +1,6 @@
 package com.andrerinas.openheadunit.icoca
 
 import android.app.Activity
-import android.content.res.ColorStateList
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -12,6 +11,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.andrerinas.openheadunit.R
 import com.miauto.app.FusionController
+import com.miauto.app.fusionColumns
+import com.miauto.app.fusionRows
 import com.miauto.app.FusionState
 import com.miauto.app.PhoneApp
 import com.miauto.app.ProjectionMode
@@ -23,7 +24,11 @@ import com.miauto.app.rankApps
  * The APK uses horizontally paged fragments. Here the same header/grid style is a single
  * vertical RecyclerView, so the list always scrolls down instead of swiping left.
  */
-internal class FusionPanel(activity: Activity, private val controller: FusionController) {
+internal class FusionPanel(
+    activity: Activity,
+    private val controller: FusionController,
+    private val onClassicCast: () -> Unit = {},
+) {
     private val host = activity.findViewById<FrameLayout>(R.id.projection_host)
     private val stage = activity.findViewById<FrameLayout>(R.id.projection_container)
     private val panel = activity.findViewById<View>(R.id.fusion_panel)
@@ -43,6 +48,7 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
     private var last = FusionState()
     private var expanded = true
     private var cellHeight = (112 * density).toInt().coerceAtLeast(1)
+    private var compactCells = false
 
     private val adapter = object : RecyclerView.Adapter<AppHolder>() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppHolder {
@@ -53,6 +59,7 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
         override fun onBindViewHolder(holder: AppHolder, position: Int) {
             val app = ordered[position]
             val shortcut = holder.shortcut
+            shortcut.compact = compactCells
             shortcut.layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 cellHeight,
@@ -66,9 +73,13 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
             shortcut.isEnabled = last.canLaunch(last.epoch, app.id)
             shortcut.alpha = if (shortcut.isEnabled || last.pending == app.id) 1f else 0.55f
             shortcut.setOnClickListener {
-                // Match the reference APK: every icon tap sends startApp again, including
-                // an already-active app, so switching back to a previous app never becomes a no-op.
-                controller.launchApp(last.epoch, app.id)
+                if (ProjectionMode.needsClassicModeReconnect(last.mode, app.id)) {
+                    onClassicCast()
+                } else {
+                    // Match the reference APK: every icon tap sends startApp again, including
+                    // an already-active app, so switching back to a previous app never becomes a no-op.
+                    controller.launchApp(last.epoch, app.id)
+                }
             }
             shortcut.setOnLongClickListener {
                 pin(app.id)
@@ -123,23 +134,18 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
         if (width <= 0 || height <= 0) return
         val landscape = host.resources.configuration.screenWidthDp >=
             host.resources.configuration.screenHeightDp
-        val windowed = last.mode == ProjectionMode.WINDOW_APP && expanded && panel.visibility == View.VISIBLE
-        // Fixed by mode and screen orientation so transient panel measurement cannot change
-        // the grid from 8 columns to 4/5 columns while the list is opening.
-        val columns = when {
-            windowed -> if (landscape) 3 else 2
-            landscape -> 8
-            else -> 5
-        }
-        val rows = when {
-            windowed -> 6
-            landscape -> 5
-            else -> 7
-        }
+        val windowed = last.mode == ProjectionMode.WINDOW_APP
+        // Mode, not transient panel layout state, owns the grid shape. The window sidebar is
+        // always three columns; full-screen uses eight landscape or five portrait columns.
+        val columns = fusionColumns(last.mode, landscape)
+        val rows = fusionRows(last.mode, landscape)
         val nextHeight = (height / rows).coerceAtLeast((96 * density).toInt())
-        if (layoutManager.spanCount != columns || cellHeight != nextHeight) {
+        if (layoutManager.spanCount != columns || cellHeight != nextHeight ||
+            compactCells != windowed
+        ) {
             layoutManager.spanCount = columns
             cellHeight = nextHeight
+            compactCells = windowed
             adapter.notifyDataSetChanged()
         }
     }
@@ -167,13 +173,8 @@ internal class FusionPanel(activity: Activity, private val controller: FusionCon
         }
 
         heading.text = state.phoneName.ifBlank { "手机应用" }
-        if (state.phoneIcon != null) {
-            phoneIcon.imageTintList = null
-            phoneIcon.setImageBitmap(state.phoneIcon)
-        } else {
-            phoneIcon.setImageResource(R.drawable.ic_phone)
-            phoneIcon.imageTintList = ColorStateList.valueOf(0xff4678a5.toInt())
-        }
+        phoneIcon.imageTintList = null
+        phoneIcon.setImageResource(R.drawable.ucar)
 
         layout()
         status.text = state.status

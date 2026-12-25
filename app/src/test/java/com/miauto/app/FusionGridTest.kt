@@ -4,6 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FusionGridTest {
+    @Test fun windowGridNeverChangesWithTransientOrientation() {
+        val window = ProjectionMode.WINDOW_APP
+        assertEquals(3, fusionColumns(window, landscape = true))
+        assertEquals(3, fusionColumns(window, landscape = false))
+        assertEquals(6, fusionRows(window, landscape = true))
+        assertEquals(6, fusionRows(window, landscape = false))
+    }
+
+    @Test fun fullScreenGridUsesFixedLandscapeAndPortraitCounts() {
+        val full = ProjectionMode.FULL_APP
+        assertEquals(8, fusionColumns(full, landscape = true))
+        assertEquals(5, fusionColumns(full, landscape = false))
+    }
+
     @Test fun adaptToNarrowAndLandscapePanels() {
         assertEquals(1, FusionGrid.fit(0, 0).capacity)
         assertEquals(2, FusionGrid.fit(256, 480).columns)

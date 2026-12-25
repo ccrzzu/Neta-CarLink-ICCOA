@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 internal class FusionShortcut(context: Context) : LinearLayout(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
+    var compact: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
     private val artwork = FrameLayout(context)
     private val icon = ImageView(context)
     private val initial = TextView(context)
@@ -87,13 +94,16 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
         val availableHeight = (height - captionHeight - dp(12)).coerceAtLeast(dp(28))
         val availableWidth = (width - dp(16)).coerceAtLeast(dp(28))
         val fit = minOf(availableWidth, availableHeight)
-        // Medium icons with breathing room around every cell.
-        val size = minOf((fit * 0.72f).roundToInt(), dp(92)).coerceAtLeast(dp(30))
+        // The window sidebar has its own compact icon ceiling, independent of the full-screen grid.
+        val factor = if (compact) 0.58f else 0.72f
+        val maxIcon = dp(if (compact) 40 else 92)
+        val size = minOf((fit * factor).roundToInt(), maxIcon).coerceAtLeast(dp(24))
         artwork.layoutParams = (artwork.layoutParams as LayoutParams).apply {
             this.width = size
             this.height = size
         }
-        (caption.layoutParams as LayoutParams).topMargin = dp(8)
+        (caption.layoutParams as LayoutParams).topMargin = dp(if (compact) 5 else 8)
+        caption.textSize = if (compact) 12f else 15f
         initial.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * 0.42f)
         val pinSize = (size * 0.22f).roundToInt().coerceIn(dp(20), dp(34))
         pin.layoutParams = FrameLayout.LayoutParams(pinSize, pinSize, Gravity.TOP or Gravity.END)
