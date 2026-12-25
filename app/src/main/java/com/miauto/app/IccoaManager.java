@@ -1822,55 +1822,35 @@ public class IccoaManager {
             final int contentType;
             final int focusGain;
             final int streamType;
+            final AudioFocusPolicy.Spec spec;
             if (type == UCarCommon.AudioType.STREAM_TTS) {
-                // 使用标准车机导航声道 USAGE_ASSISTANCE_NAVIGATION_GUIDANCE(12) + MAY_DUCK(3)：
-                // 1. 走独立导航通道与独立导航音量，不再占用媒体/音乐通道；
-                // 2. 严禁传 AUDIOFOCUS_NONE(0)，否则 Android 8+ AudioFocusRequest.Builder(0) 会抛 IllegalArgumentException 导致开启百度地图崩溃退出。
-                usage = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
-                contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
-                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
-                streamType = android.media.AudioManager.STREAM_MUSIC;
+                spec = AudioFocusPolicy.tts();
             } else if (type == UCarCommon.AudioType.STREAM_CAST_MUSIC) {
-                usage = android.media.AudioAttributes.USAGE_MEDIA;
-                contentType = android.media.AudioAttributes.CONTENT_TYPE_MUSIC;
-                // SDK sends MEDIA_PAUSE on permanent loss only for long-term GAIN.
-                // Keep MEDIA usage distinct from guidance and notification keys.
-                focusGain = AudioRecovery.musicGain(mix);
-                streamType = android.media.AudioManager.STREAM_MUSIC;
+                spec = AudioFocusPolicy.music();
             } else if (type == UCarCommon.AudioType.STREAM_AI_ASSISTANT) {
-                usage = android.media.AudioAttributes.USAGE_ASSISTANT;
-                contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
-                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
-                streamType = android.media.AudioManager.STREAM_MUSIC;
+                spec = AudioFocusPolicy.assistant();
             } else if (type == UCarCommon.AudioType.STREAM_IP_CALL
                     || type == UCarCommon.AudioType.STREAM_MODEM_CALL) {
-                usage = android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION;
-                contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
-                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT;
-                streamType = android.media.AudioManager.STREAM_VOICE_CALL;
+                spec = AudioFocusPolicy.call();
             } else if (type == UCarCommon.AudioType.STREAM_RING) {
-                usage = android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
-                contentType = android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION;
-                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT;
-                streamType = android.media.AudioManager.STREAM_RING;
-            } else if (type == UCarCommon.AudioType.STREAM_NOTIFICATION
-                    || type == UCarCommon.AudioType.STREAM_SYSTEM) {
-                usage = android.media.AudioAttributes.USAGE_NOTIFICATION;
-                contentType = android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION;
-                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
-                streamType = android.media.AudioManager.STREAM_NOTIFICATION;
+                spec = AudioFocusPolicy.ring(mix);
+            } else if (type == UCarCommon.AudioType.STREAM_NOTIFICATION) {
+                spec = AudioFocusPolicy.notification(mix);
+            } else if (type == UCarCommon.AudioType.STREAM_SYSTEM) {
+                spec = AudioFocusPolicy.system(mix);
             } else {
                 return null;
             }
+            usage = spec.usage;
+            contentType = spec.contentType;
+            focusGain = spec.focusGain;
+            streamType = spec.streamType;
             final android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
                     .setUsage(usage)
                     .setContentType(contentType)
                     .build();
             try {
-                // Android exempts speech focus owners from automatic ducking. Keep playback MUSIC.
-                android.media.AudioAttributes focusAttrs = mix && type == UCarCommon.AudioType.STREAM_CAST_MUSIC
-                        ? new android.media.AudioAttributes.Builder(attrs)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build() : attrs;
+                android.media.AudioAttributes focusAttrs = attrs;
                 Class<android.media.AudioAttributes> attr = android.media.AudioAttributes.class;
                 UCarCommon.AudioAttributes built = UCarCommon.AudioAttributes.class
                         .getConstructor(attr, attr, int.class, int.class,

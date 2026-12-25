@@ -1104,7 +1104,7 @@
     <string name="miauto_source">Source code</string>
     <string name="miauto_feedback">Report an issue</string>
     <string name="mix_prompts">Mix navigation and notifications with music</string>
-    <string name="mix_prompts_hint">Experimental mixing may keep other audio playing. If calls or volume are affected, turn off and reconnect.</string>
+    <string name="mix_prompts_hint">Lets notification and navigation prompts play with music instead of pausing it. If calls or volume are affected, turn off and reconnect.</string>
     <string name="recover_focus">Recover music focus</string>
     <string name="recover_focus_hint">Retry up to six times if the phone is playing without focus.</string>
     <string name="resume_calls">Resume music after calls</string>

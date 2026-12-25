@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 
 public class DriveRegressionTest {
     @Test public void focusModeCanRevert() {
-        assertEquals(3, AudioRecovery.musicGain(true));
+        assertEquals(1, AudioRecovery.musicGain(true));
         assertEquals(1, AudioRecovery.musicGain(false));
     }
 

@@ -3,9 +3,10 @@ package com.miauto.app;
 /** Main-thread state for one projection epoch. All times use elapsedRealtime. */
 final class AudioRecovery {
     static int musicGain(boolean mix) {
-        return mix ? android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-                : android.media.AudioManager.AUDIOFOCUS_GAIN;
+        return AudioFocusPolicy.music().focusGain;
     }
+
+    // mix is retained for existing call sites; music now always holds long-term GAIN.
 
     static final int MODEM = 1, IP = 2, RING = 4;
     private int reported, streams;

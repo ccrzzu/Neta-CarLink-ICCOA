@@ -1051,7 +1051,7 @@
     <string name="miauto_source">项目源码</string>
     <string name="miauto_feedback">问题反馈</string>
     <string name="mix_prompts">导航、通知与音乐混播</string>
-    <string name="mix_prompts_hint">实验性混播，减少焦点丢失引起的暂停。可能与车机其他声音同时播放，通话或音量异常时请关闭并重新连接。</string>
+    <string name="mix_prompts_hint">通知和导航提示音与音乐同时播放，减少暂停。通话或音量异常时请关闭并重新连接。</string>
     <string name="recover_focus">自动恢复音乐焦点</string>
     <string name="recover_focus_hint">手机仍在播放但音乐失去焦点时，最多重试 6 次。</string>
     <string name="resume_calls">通话结束后恢复音乐</string>
