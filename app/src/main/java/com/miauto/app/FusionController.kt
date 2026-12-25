@@ -128,6 +128,14 @@ class FusionController(context: android.content.Context) {
         }
     }
 
+    /** Same start as an app-grid tap, used when reverse-camera recovery relaunches the last app. */
+    fun relaunchIfIdle(id: Int): Boolean {
+        val current = state.value
+        if (!current.canLaunch(current.epoch, id)) return false
+        launchApp(current.epoch, id)
+        return true
+    }
+
     fun launchApp(epoch: Long, id: Int) {
         val scope = session ?: return
         val before = state.value

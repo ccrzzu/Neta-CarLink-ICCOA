@@ -357,6 +357,7 @@ public class IccoaManager {
     }
 
     public void notePictureConfirmed() {
+        allowBlackFrameAppRestore = false;
         if (castStarted && videoLinkStable()) {
             videoRestored(false);
             stats.pictureConfirmed(now());
@@ -422,6 +423,10 @@ public class IccoaManager {
         lastPinCode = null;
         displayPhoneId = null;
         displayAppId = -1;
+        lastDisplayPhoneId = null;
+        lastDisplayAppId = -1;
+        projectionBackgrounded = false;
+        allowBlackFrameAppRestore = false;
         clearDisplayResume();
         if (displayListener != null) displayListener.onDisplayReset();
     }
@@ -712,8 +717,11 @@ public class IccoaManager {
     /** Projection Activity went behind another page; remember the app to resume with the new surface. */
     public void onProjectionBackgrounded() {
         if (adapter == null || !sessionActive || isEnding()) return;
+        projectionBackgrounded = true;
+        allowBlackFrameAppRestore = true;
         if (displayResumePending) return;
-        if (!castStarted && displayAppId < 0 && chosenMode != ProjectionMode.NORMAL) return;
+        if (!castStarted && displayAppId < 0 && lastDisplayAppId < 0
+                && chosenMode != ProjectionMode.NORMAL) return;
         markDisplayResume("activity-stop");
         pauseCastForBackground("activity-stop");
         castStarted = false;
@@ -723,13 +731,15 @@ public class IccoaManager {
     }
 
     private void markDisplayResume(String reason) {
-        int appId = displayAppId;
+        int appId = displayAppId >= 0 ? displayAppId : lastDisplayAppId;
         if (appId < 0 && chosenMode == ProjectionMode.NORMAL) {
             appId = ProjectionMode.NORMAL_CAST_VIRTUAL_APP_ID;
         }
-        if (appId < 0 || displayPhoneId == null || displayPhoneId.isEmpty()) return;
+        String phone = displayPhoneId;
+        if (phone == null || phone.isEmpty()) phone = lastDisplayPhoneId;
+        if (appId < 0 || phone == null || phone.isEmpty()) return;
         displayResumePending = true;
-        displayResumePhoneId = displayPhoneId;
+        displayResumePhoneId = phone;
         displayResumeAppId = appId;
         log("Display resume armed reason=" + reason + " app=" + displayResumeAppId);
     }
@@ -738,6 +748,11 @@ public class IccoaManager {
         displayResumePending = false;
         displayResumePhoneId = null;
         displayResumeAppId = -1;
+    }
+
+    /** Projection page is visible again. Keep the background flag only while restore is pending. */
+    public void onProjectionForegrounded() {
+        if (!displayResumePending) projectionBackgrounded = false;
     }
 
     private void pauseCastForBackground(String reason) {
@@ -756,8 +771,46 @@ public class IccoaManager {
         String phone = displayResumePhoneId;
         int appId = displayResumeAppId;
         clearDisplayResume();
+        projectionBackgrounded = false;
+        allowBlackFrameAppRestore = true;
         if (phone == null || phone.isEmpty() || appId < 0) return;
+        restoreDisplayApp(phone, appId, "surface-ready");
+    }
+
+    /** Relaunch the last fusion app the same way the app-list tap does after a black screen. */
+    public void restoreFullscreenApp(String reason) {
+        if (!sessionActive || adapter == null || isEnding() || displayResumePending) return;
+        if (!DisplayResumePolicy.restoreOnBlackFrame(allowBlackFrameAppRestore, reason)) return;
+        if (chosenMode != ProjectionMode.FULL_APP && chosenMode != ProjectionMode.WINDOW_APP) return;
+        String phone = displayPhoneId != null ? displayPhoneId : lastDisplayPhoneId;
+        int appId = displayAppId >= 0 ? displayAppId : lastDisplayAppId;
+        if (phone == null || phone.isEmpty() || !DisplayResumePolicy.rememberApp(appId)) return;
+        restoreDisplayApp(phone, appId, reason);
+    }
+
+    private void restoreDisplayApp(String phone, int appId, String reason) {
+        if (DisplayResumePolicy.restoreWithStartApp(chosenMode)) {
+            if (fusion.relaunchIfIdle(appId)) {
+                log("Display resume launchApp reason=" + reason + " id=" + appId);
+                return;
+            }
+            boolean sent = startDisplayApp(phone, appId);
+            log("Display resume startApp reason=" + reason + " id=" + appId + " sent=" + sent);
+            if (sent) return;
+        }
         resumeApp(phone, appId);
+    }
+
+    private boolean startDisplayApp(String phone, int appId) {
+        if (adapter == null || phone == null || appId < 0) return false;
+        try {
+            // Full-screen fusion taps always send default orientation; keep the same request.
+            boolean sent = adapter.startApp(phone, appId, chosenMode != ProjectionMode.WINDOW_APP);
+            return sent;
+        } catch (RuntimeException | LinkageError error) {
+            log("Display resume startApp failed " + error);
+            return false;
+        }
     }
 
     private boolean startWindowCast(Object output, int width, int height,
@@ -829,7 +882,11 @@ public class IccoaManager {
 
     private String displayPhoneId;
     private int displayAppId = -1;
+    private String lastDisplayPhoneId;
+    private int lastDisplayAppId = -1;
     private boolean displayResumePending;
+    private boolean projectionBackgrounded;
+    private boolean allowBlackFrameAppRestore;
     private String displayResumePhoneId;
     private int displayResumeAppId = -1;
     private volatile long negotiationEpoch = -1;
@@ -1890,12 +1947,21 @@ public class IccoaManager {
                 log("Display resume replaced by app=" + appId);
                 clearDisplayResume();
             } else if (!show && displayResumePending && appId == displayResumeAppId) {
-                log("Display resume cancelled by app stop=" + appId);
-                clearDisplayResume();
+                if (DisplayResumePolicy.keepPendingOnAppStop(
+                        projectionBackgrounded, true, displayResumeAppId, appId)) {
+                    log("Display resume kept after background stop=" + appId);
+                } else {
+                    log("Display resume cancelled by app stop=" + appId);
+                    clearDisplayResume();
+                }
             }
             if (sessionActive) displayDetails = detail;
             displayPhoneId = phoneId;
             displayAppId = show ? appId : (displayAppId == appId ? -1 : displayAppId);
+            if (show && DisplayResumePolicy.rememberApp(appId)) {
+                lastDisplayPhoneId = phoneId;
+                lastDisplayAppId = appId;
+            }
             String stateName = state instanceof Enum ? ((Enum<?>) state).name() : String.valueOf(state);
             if (displayListener != null) {
                 displayListener.onDisplayState(epoch, phoneId, appId, show, width, height,
