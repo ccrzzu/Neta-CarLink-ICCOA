@@ -101,7 +101,7 @@ android {
         applicationId = "com.miauto.app"
         minSdk = 28
         ndk { abiFilters.add("arm64-v8a") }
-        targetSdk = 36
+        targetSdk = 30
         versionCode = 1
         versionName = "1.6.0"
         setProperty("archivesBaseName", "${applicationId}_${versionName}")
