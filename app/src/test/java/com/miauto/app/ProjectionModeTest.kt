@@ -49,6 +49,18 @@ class ProjectionModeTest {
         assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from("PROBE"))
         assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from("unknown"))
         assertEquals(ProjectionMode.CLASSIC, ProjectionMode.from(null))
+        assertTrue(ProjectionMode.isNormalCastVirtualApp(12))
+        assertFalse(ProjectionMode.isNormalCastVirtualApp(11))
+        assertTrue(ProjectionMode.needsClassicModeReconnect(ProjectionMode.WINDOW_APP, 12))
+        assertFalse(ProjectionMode.needsClassicModeReconnect(ProjectionMode.FULL_APP, 12))
+        assertTrue(ProjectionMode.canReturnFromClassic(ProjectionMode.NORMAL, 13))
+        assertFalse(ProjectionMode.canReturnFromClassic(ProjectionMode.NORMAL, 5))
+        assertFalse(ProjectionMode.canReturnFromClassic(ProjectionMode.NORMAL, -1))
+        assertFalse(ProjectionMode.useDefaultOrientation(ProjectionMode.WINDOW_APP, true))
+        assertTrue(ProjectionMode.useDefaultOrientation(ProjectionMode.WINDOW_APP, false))
+        assertTrue(ProjectionMode.useDefaultOrientation(ProjectionMode.WINDOW_APP, true, false))
+        assertFalse(ProjectionMode.useDefaultOrientation(ProjectionMode.WINDOW_APP, false, false))
+        assertTrue(ProjectionMode.useDefaultOrientation(ProjectionMode.FULL_APP, true))
         for (mode in ProjectionMode.values()) {
             assertEquals(269, mode.advertised)
             assertEquals(0, mode.choose(-1))
@@ -64,6 +76,13 @@ class ProjectionModeTest {
         assertEquals(1, ProjectionMode.WINDOW.choose(5))
         assertEquals(1, ProjectionMode.FULL.choose(9))
         assertEquals(0, ProjectionMode.WINDOW.choose(4))
+    }
+
+    @Test fun onlyWindowAndMirrorNeedOverlayPermission() {
+        assertFalse(ProjectionMode.needsOverlayPermission(ProjectionMode.CLASSIC))
+        assertFalse(ProjectionMode.needsOverlayPermission(ProjectionMode.FULL))
+        assertTrue(ProjectionMode.needsOverlayPermission(ProjectionMode.WINDOW))
+        assertTrue(ProjectionMode.needsOverlayPermission(ProjectionMode.MIRROR))
     }
 
     @Test fun distinguishesFullscreenOnlyFromSuccessfulWindowNegotiation() {

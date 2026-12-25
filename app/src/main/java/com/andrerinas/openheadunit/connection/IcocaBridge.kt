@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Handler
+import android.os.Looper
 import com.andrerinas.openheadunit.connection.IcocaLinkState.Phase
 import com.andrerinas.openheadunit.icoca.SdkDisplayHost
 import com.andrerinas.openheadunit.utils.AppLog
@@ -64,6 +66,8 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     val manager = IccoaManager(appContext, this)
     internal val sdkDisplayHost by lazy { SdkDisplayHost(appContext, this) }
     private val grants by lazy { IccoaUsbGrant(appContext, this) }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingModeReconnect: Runnable? = null
 
     override fun usbScanAllowed(): Boolean = grants.ready(manager.trackedUsb)
 
@@ -85,6 +89,7 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
      */
     fun start() {
         if (unsupported != null) return
+        cancelPendingModeReconnect()
         val missing = NativeStack.missingLibraries(appContext)
         if (missing.isNotEmpty()) {
             val detail = "missing ${missing.joinToString()} · abi=${Build.SUPPORTED_ABIS.joinToString("/")}"
@@ -106,13 +111,46 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     /** Stops advertising and tears the session down, keeping the SDK initialised for a restart. */
     fun stop() {
         if (!started) return
+        cancelPendingModeReconnect()
         started = false
         AppLog.i("ICCOA: stop()")
         manager.stop()
         _state.update { it.copy(phase = Phase.Idle, pinCode = null, errorCode = null) }
     }
 
+    /**
+     * Rebuilds the SDK configuration after the user changes projection mode, reusing the current
+     * USB device and its grant so no physical replug is required.
+     */
+    fun reconnectForModeChange(): Boolean {
+        if (unsupported != null) return false
+        if (!started) {
+            start()
+            return unsupported == null
+        }
+        cancelPendingModeReconnect()
+        AppLog.i("ICCOA: schedule reconnectForModeChange()")
+        _state.update {
+            it.copy(phase = Phase.Advertising, pinCode = null, errorCode = null)
+        }
+        val reconnect = Runnable {
+            pendingModeReconnect = null
+            if (!started || unsupported != null) return@Runnable
+            AppLog.i("ICCOA: reconnectForModeChange()")
+            syncPhone(false)
+            manager.reconnectForModeChange()
+        }
+        pendingModeReconnect = reconnect
+        mainHandler.postDelayed(reconnect, MODE_RECONNECT_DEBOUNCE_MS)
+        return true
+    }
+
     val isStarted: Boolean get() = started && manager.isRunning
+
+    private fun cancelPendingModeReconnect() {
+        pendingModeReconnect?.let(mainHandler::removeCallbacks)
+        pendingModeReconnect = null
+    }
 
     private fun phones(): List<UsbPhone>? = runCatching {
         val usb = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -310,5 +348,9 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
                 pinCode = if (phase == Phase.Pairing) current.pinCode else null,
             )
         }
+    }
+
+    private companion object {
+        const val MODE_RECONNECT_DEBOUNCE_MS = 350L
     }
 }

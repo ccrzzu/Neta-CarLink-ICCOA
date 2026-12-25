@@ -31,6 +31,26 @@ enum class ProjectionMode(val label: String, val preferred: Int) {
         const val NORMAL = 1
         const val FULL_APP = 4
         const val WINDOW_APP = 8
+        const val NORMAL_CAST_VIRTUAL_APP_ID = 12
+
+        fun isNormalCastVirtualApp(id: Int) = id == NORMAL_CAST_VIRTUAL_APP_ID
+        fun needsClassicModeReconnect(mode: Int, appId: Int) =
+            mode == WINDOW_APP && isNormalCastVirtualApp(appId)
+        fun needsOverlayPermission(mode: ProjectionMode) =
+            mode == WINDOW || mode == MIRROR
+        fun canReturnFromClassic(mode: Int, commonModes: Int) =
+            mode == NORMAL && commonModes >= 0 && (commonModes and WINDOW_APP) != 0
+        /**
+         * The 1.7 SDK combines this flag with its last video-source orientation before sending
+         * the raw displayMode value to the phone. Compensate for that source orientation so
+         * window mode emits a consistent window request after landscape apps too.
+         */
+        fun useDefaultOrientation(
+            mode: Int,
+            landscape: Boolean,
+            sourcePortrait: Boolean = true,
+        ): Boolean = mode != WINDOW_APP || ((!landscape) == sourcePortrait)
+
         fun from(value: String?) = values().firstOrNull { it.name == value } ?: CLASSIC
         fun describe(bits: Int) = listOfNotNull(
             "手机镜像".takeIf { bits and MIRROR_BIT != 0 },

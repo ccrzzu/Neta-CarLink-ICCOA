@@ -7,9 +7,11 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings as AndroidSettings
 import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.PixelCopy
@@ -20,17 +22,21 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.R
 import com.andrerinas.openheadunit.connection.IcocaBridge
 import com.andrerinas.openheadunit.connection.IcocaLinkState
 import com.andrerinas.openheadunit.utils.AppLog
+import com.andrerinas.openheadunit.utils.AppPermissions
 import com.andrerinas.openheadunit.utils.Settings
 import com.andrerinas.openheadunit.utils.SystemUI
+import com.miauto.app.ProjectionMode
 import com.ucar.vehiclesdk.UCarCommon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -160,7 +166,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
             requireNotNull(projectionContainer),
             findViewById(R.id.projection_host),
         )
-        val fusionPanel = FusionPanel(this, bridge.manager.fusion)
+        val fusionPanel = FusionPanel(this, bridge.manager.fusion) {
+            bridge.sdkDisplayHost.beginClassicReconnect()
+            settings.projectionMode = ProjectionMode.CLASSIC
+            bridge.reconnectForModeChange()
+            Toast.makeText(this, R.string.iccoa_mode_saved, Toast.LENGTH_LONG).show()
+        }
 
         topCardsContainer = findViewById(R.id.top_cards_container)
         pureClockContainer = findViewById(R.id.pure_clock_container)
@@ -394,6 +405,32 @@ class IcocaProjectionActivity : AppCompatActivity() {
                         renderMusicInfo(info)
                     }
                 }
+            }
+        }
+        promptOverlayPermissionIfNeeded()
+    }
+
+    private fun promptOverlayPermissionIfNeeded() {
+        if (!ProjectionMode.needsOverlayPermission(settings.projectionMode) ||
+            AppPermissions.isOverlayGranted(this)
+        ) return
+        MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setTitle(R.string.iccoa_overlay_title)
+            .setMessage(R.string.iccoa_overlay_message)
+            .setPositiveButton(R.string.iccoa_overlay_open) { _, _ -> openOverlayPermissionSettings() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun openOverlayPermissionSettings() {
+        val uri = Uri.parse("package:$packageName")
+        try {
+            startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, uri))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION))
+            } catch (_: Exception) {
+                startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
             }
         }
     }
@@ -788,6 +825,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        bridge.sdkDisplayHost.activityStopped(this)
         preferences.unregisterOnSharedPreferenceChangeListener(modeListener)
         AppLog.i("ICCOA projection onStop")
         isForeground = false
@@ -997,7 +1035,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     private fun applySystemUiMode() {
         val root = rootView ?: return
-        com.andrerinas.openheadunit.utils.SystemUI.apply(window, root, settings.fullscreenMode) {
+        com.andrerinas.openheadunit.utils.SystemUI.apply(
+            window = window,
+            root = root,
+            mode = settings.fullscreenMode,
+            overlaySystemBars = true,
+        ) {
             updateWindow(root)
         }
     }

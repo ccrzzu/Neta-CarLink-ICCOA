@@ -51,9 +51,10 @@ import java.util.Random;
 public class IccoaManager {
 
     private static final String TAG = "MiAuto/ICCOA";
-    /** One shared portrait geometry for fusion window and mirror output. */
-    public static final int SMALL_WINDOW_DISPLAY_WIDTH = 1280;
-    public static final int SMALL_WINDOW_DISPLAY_HEIGHT = 2816;
+    private static final String CUSTOM_CAR_NAME = "MiAutoCar";
+    /** Mainstream flagship portrait fallback (20:9) for fusion window and mirror output. */
+    public static final int SMALL_WINDOW_DISPLAY_WIDTH = 1440;
+    public static final int SMALL_WINDOW_DISPLAY_HEIGHT = 3200;
 
     // ---- 连接状态（ICarConnectListener#onConnectStateChanged 的 state 参数）----
 
@@ -138,6 +139,7 @@ public class IccoaManager {
     }
     private boolean unplugged;
     private Runnable initTimeout;
+    private Runnable pendingModeRestart;
     private final Runnable negotiationTimeout = this::onNegotiationTimeout;
     private void onNegotiationTimeout() {
         if (!guard.negotiating) return;
@@ -420,6 +422,7 @@ public class IccoaManager {
         lastPinCode = null;
         displayPhoneId = null;
         displayAppId = -1;
+        clearDisplayResume();
         if (displayListener != null) displayListener.onDisplayReset();
     }
 
@@ -620,6 +623,7 @@ public class IccoaManager {
     }
 
     public int getChosenMode() { return chosenMode; }
+    public int getCommonModes() { return commonModes; }
 
     private String mirrorPhone;
     private long mirrorRequested = -1;
@@ -691,11 +695,69 @@ public class IccoaManager {
     /** Surface was destroyed while moving the single SDK view between Activity and overlay. */
     public void onDisplaySurfaceDestroyed(Object provider) {
         if (windowProvider != provider && castWindowProvider != provider) return;
-        if (castStarted) pauseCastQuietly();
+        if (castStarted) {
+            if (chosenMode == ProjectionMode.NORMAL) {
+                markDisplayResume("surface-destroyed");
+                pauseCastForBackground("surface-destroyed");
+            } else {
+                pauseCastQuietly();
+            }
+        }
         castStarted = false;
         castWindowProvider = null;
         frameReady = false;
         ++castGeneration;
+    }
+
+    /** Projection Activity went behind another page; remember the app to resume with the new surface. */
+    public void onProjectionBackgrounded() {
+        if (adapter == null || !sessionActive || isEnding()) return;
+        if (displayResumePending) return;
+        if (!castStarted && displayAppId < 0 && chosenMode != ProjectionMode.NORMAL) return;
+        markDisplayResume("activity-stop");
+        pauseCastForBackground("activity-stop");
+        castStarted = false;
+        castWindowProvider = null;
+        frameReady = false;
+        ++castGeneration;
+    }
+
+    private void markDisplayResume(String reason) {
+        int appId = displayAppId;
+        if (appId < 0 && chosenMode == ProjectionMode.NORMAL) {
+            appId = ProjectionMode.NORMAL_CAST_VIRTUAL_APP_ID;
+        }
+        if (appId < 0 || displayPhoneId == null || displayPhoneId.isEmpty()) return;
+        displayResumePending = true;
+        displayResumePhoneId = displayPhoneId;
+        displayResumeAppId = appId;
+        log("Display resume armed reason=" + reason + " app=" + displayResumeAppId);
+    }
+
+    private void clearDisplayResume() {
+        displayResumePending = false;
+        displayResumePhoneId = null;
+        displayResumeAppId = -1;
+    }
+
+    private void pauseCastForBackground(String reason) {
+        if (adapter == null) return;
+        try {
+            adapter.pauseCast();
+            log("Display background pauseCast reason=" + reason + " gotoBackground=true");
+        } catch (Throwable t) {
+            log("Display background pauseCast failed: " + t);
+        }
+    }
+
+    private void resumeDisplayAppAfterSurfaceReady(long epoch, int ticket) {
+        if (!displayResumePending || !sessionActive || adapter == null
+                || epoch != getSessionEpoch() || ticket != castGeneration) return;
+        String phone = displayResumePhoneId;
+        int appId = displayResumeAppId;
+        clearDisplayResume();
+        if (phone == null || phone.isEmpty() || appId < 0) return;
+        resumeApp(phone, appId);
     }
 
     private boolean startWindowCast(Object output, int width, int height,
@@ -767,6 +829,9 @@ public class IccoaManager {
 
     private String displayPhoneId;
     private int displayAppId = -1;
+    private boolean displayResumePending;
+    private String displayResumePhoneId;
+    private int displayResumeAppId = -1;
     private volatile long negotiationEpoch = -1;
 
     private ProjectionMode savedMode() {
@@ -849,6 +914,34 @@ public class IccoaManager {
         scheduleIdleQualityCheck();
     }
 
+    /**
+     * User explicitly selected another projection mode. A running session cannot change the
+     * mode negotiated at SDK init, so release the old instance and immediately initialize the
+     * new one. Keep trackedUsb/grant intact: the attached phone is forwarded to the new SDK
+     * without requiring a physical USB replug.
+     */
+    public void reconnectForModeChange() {
+        log("=== 切换投屏模式：按新配置自动重连 tracked=" + usbId() + " ===");
+        cancelPendingModeRestart();
+        if (adapter != null) {
+            recordEnd("切换投屏模式", false);
+            releaseAdapter(sdkInitialized);
+        }
+        guard.paused = false;
+        guard.negotiating = false;
+        if (trackedUsb != null) unplugged = false;
+        pendingModeRestart = () -> {
+            pendingModeRestart = null;
+            if (adapter == null) start();
+        };
+        main.postDelayed(pendingModeRestart, 300L);
+    }
+
+    private void cancelPendingModeRestart() {
+        if (pendingModeRestart != null) main.removeCallbacks(pendingModeRestart);
+        pendingModeRestart = null;
+    }
+
     // Treat unknown peripherals as busy. A storage-only dashcam disk need not block settings.
     private boolean usbBusy() {
         if (usbId() >= 0) return true;
@@ -907,6 +1000,7 @@ public class IccoaManager {
 
     /** 启动（或重启）投屏链路。权限由调用方（Activity）负责。 */
     public void start() {
+        cancelPendingModeRestart();
         if (isRunning()) return;
         if (!guard.canStart(screenW, screenH, sessionActive || castStarted)) return;
         log("=== 启动（ICCOA CarLink）===");
@@ -1036,6 +1130,7 @@ public class IccoaManager {
     }
 
     private void initSdk(UCarConfig config) {
+        applyCustomCarName();
         usbForwarder.reset();
         int ticket = guard.beginInit();
         initTimeout = () -> finishInit(ticket, false, -1);
@@ -1053,6 +1148,23 @@ public class IccoaManager {
         } catch (RuntimeException e) {
             log("init exception " + e);
             finishInit(ticket, false, -1);
+        }
+    }
+
+    /**
+     * 1.7 SDK 的车机名默认来自 assets/ccd.data（「测0试1车2机3」）。
+     * {@code Device.setCustomDeviceInfo(vName, pName, shortName)} 在非空时会覆盖
+     * {@code getVName/getPName/getShortName()}，供手机端 CarWith 展示与配对使用。
+     * 必须在 {@code adapter.init()} 读取车机信息之前调用。
+     */
+    private void applyCustomCarName() {
+        try {
+            Class<?> deviceClass = Class.forName("com.share.connect.Device");
+            deviceClass.getMethod("setCustomDeviceInfo", String.class, String.class, String.class)
+                    .invoke(null, CUSTOM_CAR_NAME, CUSTOM_CAR_NAME, CUSTOM_CAR_NAME);
+            log("✓ 车机名称已设置为 " + CUSTOM_CAR_NAME);
+        } catch (Throwable t) {
+            log("! 设置车机名称失败: " + t);
         }
     }
 
@@ -1135,6 +1247,7 @@ public class IccoaManager {
     }
 
     public void stop() {
+        cancelPendingModeRestart();
         recordEnd("停止服务", false);
         guard.invalidate();
         clearSession();
@@ -1237,6 +1350,7 @@ public class IccoaManager {
                                 && castWindowProvider == output && castStarted) {
                             frameReady = true;
                             log("SDK onSurfaceReady " + size);
+                            resumeDisplayAppAfterSurfaceReady(epoch, ticket);
                         }
                     });
                 }
@@ -1792,6 +1906,13 @@ public class IccoaManager {
         log("DisplayMode epoch=" + epoch + " app=" + appId + " " + detail + " switch=" + allowedSwitch);
         main.post(() -> {
             if (epoch != getSessionEpoch()) return;
+            if (show && displayResumePending && appId != displayResumeAppId) {
+                log("Display resume replaced by app=" + appId);
+                clearDisplayResume();
+            } else if (!show && displayResumePending && appId == displayResumeAppId) {
+                log("Display resume cancelled by app stop=" + appId);
+                clearDisplayResume();
+            }
             if (sessionActive) displayDetails = detail;
             displayPhoneId = phoneId;
             displayAppId = show ? appId : (displayAppId == appId ? -1 : displayAppId);

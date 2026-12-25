@@ -1047,4 +1047,9 @@
     <string name="resume_calls_hint">電話或微信等網路通話前正在播放，掛斷後仍暫停時嘗試恢復一次。</string>
     <string name="ignore_storage_title">忽略 USB 隨身碟</string>
     <string name="ignore_storage_desc">隨身碟插拔不參與投影連線處理，仍記錄 USB 診斷日誌。</string>
+    <string name="iccoa_overlay_needed_toast">請開啟「顯示在其他應用程式上層」權限，否則小窗/鏡像會以全螢幕顯示</string>
+    <string name="iccoa_overlay_title">開啟懸浮窗權限</string>
+    <string name="iccoa_overlay_message">融合小窗和手機鏡像需要「顯示在其他應用程式上層」權限。未開啟時，投屏會退回全螢幕顯示。</string>
+    <string name="iccoa_overlay_open">去開啟</string>
+    <string name="iccoa_switching_classic">正在切換到經典投屏…</string>
 </resources>

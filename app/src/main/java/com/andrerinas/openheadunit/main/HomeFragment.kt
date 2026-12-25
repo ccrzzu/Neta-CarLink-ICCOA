@@ -1,8 +1,10 @@
 package com.andrerinas.openheadunit.main
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -22,6 +24,7 @@ import com.andrerinas.openheadunit.aap.AapService
 import com.andrerinas.openheadunit.connection.IcocaBridge
 import com.andrerinas.openheadunit.connection.IcocaLinkState
 import com.andrerinas.openheadunit.icoca.IcocaProjectionActivity
+import com.andrerinas.openheadunit.utils.AppPermissions
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +42,7 @@ import kotlinx.coroutines.launch
  */
 class HomeFragment : Fragment() {
     private val app get() = App.provide(requireContext())
+    private var reconnectAfterOverlayGrant = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
         inflater.inflate(R.layout.fragment_home, container, false)
@@ -60,7 +64,20 @@ class HomeFragment : Fragment() {
                 ?: return@setOnCheckedChangeListener
             if (selected != app.settings.projectionMode) {
                 app.settings.projectionMode = selected
-                app.icocaBridge.manager.qualityChanged()
+                reconnectAfterOverlayGrant = false
+                if (ProjectionMode.needsOverlayPermission(selected) &&
+                    !AppPermissions.isOverlayGranted(requireContext())
+                ) {
+                    reconnectAfterOverlayGrant = true
+                    Toast.makeText(
+                        requireContext(),
+                        R.string.iccoa_overlay_needed_toast,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    openOverlayPermissionSettings()
+                    return@setOnCheckedChangeListener
+                }
+                app.icocaBridge.reconnectForModeChange()
                 Toast.makeText(requireContext(), R.string.iccoa_mode_saved, Toast.LENGTH_LONG).show()
             }
         }
@@ -164,6 +181,26 @@ class HomeFragment : Fragment() {
         val group = requireView().findViewById<RadioGroup>(R.id.projection_modes)
         group.check(group.getChildAt(app.settings.projectionMode.ordinal).id)
         opening = false
+        if (reconnectAfterOverlayGrant &&
+            AppPermissions.isOverlayGranted(requireContext())
+        ) {
+            reconnectAfterOverlayGrant = false
+            app.icocaBridge.reconnectForModeChange()
+            Toast.makeText(requireContext(), R.string.iccoa_mode_saved, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openOverlayPermissionSettings() {
+        val uri = Uri.parse("package:${requireContext().packageName}")
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+            }
+        }
     }
 
     private fun openProjection() {

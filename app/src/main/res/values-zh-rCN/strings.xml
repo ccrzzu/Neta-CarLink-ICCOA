@@ -1060,10 +1060,16 @@
         <item>手机镜像</item>
     </string-array>
     <string name="iccoa_mode">投屏工作模式</string>
-    <string name="iccoa_mode_saved">已保存。请拔下 USB，等诊断页显示新模式已生效后再连接。</string>
+    <string name="iccoa_mode_saved">已切换投屏模式，正在自动重连…</string>
+    <string name="iccoa_overlay_needed_toast">请开启“显示在其他应用上层”权限，否则小窗/镜像会全屏显示</string>
+    <string name="iccoa_overlay_title">开启悬浮窗权限</string>
+    <string name="iccoa_overlay_message">融合小窗和手机镜像需要“显示在其他应用上层”权限。未开启时，投屏会退回到全屏显示。</string>
+    <string name="iccoa_overlay_open">去开启</string>
+    <string name="iccoa_switching_classic">正在切换到经典投屏…</string>
     <string name="fusion_pinned">已置顶</string>
     <string name="fusion_unpinned">已取消置顶</string>
     <string name="fusion_apps">应用</string>
+    <string name="fusion_window_switch">切换到融合小窗</string>
     <string name="fusion_refresh">刷新</string>
     <string name="fusion_title">手机应用</string>
     <string name="fusion_close">关闭</string>

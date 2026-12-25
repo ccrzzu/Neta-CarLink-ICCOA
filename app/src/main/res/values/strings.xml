@@ -1113,10 +1113,16 @@
         <item>Phone mirror</item>
     </string-array>
     <string name="iccoa_mode">Projection mode</string>
-    <string name="iccoa_mode_saved">Saved. Disconnect USB and wait for the new mode in Diagnostics before reconnecting.</string>
+    <string name="iccoa_mode_saved">Mode changed. Reconnecting automatically...</string>
+    <string name="iccoa_overlay_needed_toast">Allow \"Display over other apps\" so the floating window can appear.</string>
+    <string name="iccoa_overlay_title">Enable floating window permission</string>
+    <string name="iccoa_overlay_message">Fusion window and phone mirror need the \"Display over other apps\" permission. Without it, projection falls back to full screen.</string>
+    <string name="iccoa_overlay_open">Open settings</string>
+    <string name="iccoa_switching_classic">Switching to Classic Cast…</string>
     <string name="fusion_pinned">Pinned</string>
     <string name="fusion_unpinned">Unpinned</string>
     <string name="fusion_apps">Apps</string>
+    <string name="fusion_window_switch">Switch to fusion window</string>
     <string name="fusion_refresh">Refresh</string>
     <string name="fusion_title">Phone apps</string>
     <string name="fusion_close">Close</string>
