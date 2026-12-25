@@ -928,7 +928,7 @@
     <string name="audio_queue_unbounded">無上限（舊版）</string>
     <string name="byd_navigation_description">在支援的 BYD 顯示器上顯示 Android Auto 導航指示。實驗性功能；車輛相容性依車型而異。</string>
     <string name="byd_navigation_title">BYD HUD 與儀表</string>
-    <string name="choose_report_location">選擇儲存位置</string>
+    <string name="choose_report_location">修改儲存位址</string>
     <string name="da_connection_setup">連線設定</string>
     <string name="da_connection_setup_hint">選擇連線方式，並設定車機熱點。</string>
     <string name="da_diagnostics">診斷</string>
@@ -937,8 +937,16 @@
     <string name="diagnostic_could_not_save_the_report">無法儲存報告</string>
     <string name="diagnostic_done">完成</string>
     <string name="diagnostic_file_picker_unavailable">沒有可用的檔案選擇器。請在 Android 10 或更新版本上使用「儲存診斷報告」。</string>
-    <string name="diagnostic_report_instructions">重現連線問題後儲存報告。報告包含最近的應用程式記錄與連線設定，並省略已儲存的認證資訊。在 Android 10 或更新版本上，報告會儲存到 Download。</string>
+    <string name="diagnostic_report_instructions">重現連線問題後儲存報告。報告包含最近的應用程式記錄與連線設定，並省略已儲存的認證資訊。報告預設儲存到內部儲存 MiAutoLog，可在下方修改儲存位址。</string>
     <string name="diagnostic_report_saved">診斷報告已儲存</string>
+    <string name="diagnostic_report_saved_to_path">已儲存至：\n%1$s</string>
+    <string name="diagnostic_current_save_location">目前儲存位址：%1$s</string>
+    <string name="diagnostic_save_location_title">診斷日誌儲存位址</string>
+    <string name="diagnostic_save_location_hint">輸入完整目錄路徑，例如 /storage/emulated/0/MiAutoLog。留空或按「重設」恢復預設 MiAutoLog 目錄。</string>
+    <string name="diagnostic_save_location_changed">儲存位址已更新</string>
+    <string name="diagnostic_save_location_invalid">無法使用此儲存位址</string>
+    <string name="diagnostic_save_location_error">位址：%1$s\n原因：%2$s</string>
+    <string name="diagnostic_storage_permission_denied">需要儲存權限才能儲存到 MiAutoLog 目錄。</string>
     <string name="diagnostic_save_failure_hint">請檢查可用儲存空間，或選擇其他儲存位置。</string>
     <string name="diagnostic_saved_to_your_selected_location">已儲存到你選擇的位置。</string>
     <string name="diagnostic_saving_report">正在儲存報告…</string>

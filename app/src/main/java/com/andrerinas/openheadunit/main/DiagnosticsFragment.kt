@@ -1,12 +1,15 @@
 package com.andrerinas.openheadunit.main
 
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -14,6 +17,7 @@ import com.andrerinas.openheadunit.R
 import com.andrerinas.openheadunit.utils.DiagnosticExportStore
 import com.andrerinas.openheadunit.utils.DiagnosticReport
 import com.andrerinas.openheadunit.utils.DiagnosticJournal
+import com.andrerinas.openheadunit.utils.DialogUtils
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -28,12 +32,27 @@ import java.util.Locale
 class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
     private var exporting = false
     private var selectedDate: String? = null
+    private var exportAfterStorageGrant = false
+    private val storagePermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            if (exportAfterStorageGrant) {
+                exportAfterStorageGrant = false
+                export()
+            }
+        } else {
+            exportAfterStorageGrant = false
+            Toast.makeText(
+                requireContext(),
+                R.string.diagnostic_storage_permission_denied,
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("reportDate", selectedDate)
         super.onSaveInstanceState(outState)
-    }
-    private val destination = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) export(uri)
     }
     override fun onViewCreated(view: View, state: Bundle?) {
         selectedDate = state?.getString("reportDate")
@@ -48,17 +67,21 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
                     .setTitle(R.string.export_diagnostic_day)
                     .setItems(dates.toTypedArray()) { _, index ->
                         selectedDate = dates[index]
-                        if (Build.VERSION.SDK_INT >= 29) export() else chooseLocation()
+                        export()
                     }.show()
             }
         }
         view.findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener { findNavController().popBackStack() }
         view.findViewById<View>(R.id.save_diagnostic_report).setOnClickListener {
-            saveLatest(false)
+            saveLatest()
         }
         view.findViewById<View>(R.id.choose_diagnostic_location).setOnClickListener {
-            saveLatest(true)
+            editSaveLocation()
         }
+        view.findViewById<View>(R.id.diagnostic_save_location_value).setOnClickListener {
+            editSaveLocation()
+        }
+        updateSaveLocationLabel(view)
     }
     private val processUsage = com.miauto.app.ProcessUsage()
     private val sampling = kotlinx.coroutines.sync.Mutex()
@@ -88,7 +111,9 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
 
     override fun onResume() {
         super.onResume()
-        val label = requireView().findViewById<android.widget.TextView>(R.id.iccoa_quality)
+        val root = requireView()
+        updateSaveLocationLabel(root)
+        val label = root.findViewById<android.widget.TextView>(R.id.iccoa_quality)
         val manager = com.andrerinas.openheadunit.App.provide(requireContext()).icocaBridge.manager
         refreshJob?.cancel()
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
@@ -125,31 +150,71 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
         }
     }
 
-    private fun saveLatest(pickLocation: Boolean) {
+    private fun saveLatest() {
         viewLifecycleOwner.lifecycleScope.launch {
             selectedDate = withContext(Dispatchers.IO) {
                 runCatching { DiagnosticJournal.availableDates().firstOrNull() }.getOrNull()
             }
-            if (pickLocation || Build.VERSION.SDK_INT < 29) chooseLocation() else export()
+            export()
         }
     }
 
     private fun fileName() = "MiAuto-report-${selectedDate?.let { "$it-" }.orEmpty()}${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.txt"
-    private fun chooseLocation() {
-        runCatching { destination.launch(fileName()) }.onFailure {
-            Toast.makeText(requireContext(), getString(R.string.diagnostic_file_picker_unavailable), Toast.LENGTH_LONG).show()
+
+    private fun updateSaveLocationLabel(view: View) {
+        view.findViewById<TextView>(R.id.diagnostic_save_location_value)?.text = getString(
+            R.string.diagnostic_current_save_location,
+            DiagnosticExportStore.currentDisplayPath(requireContext()),
+        )
+    }
+
+    private fun editSaveLocation() {
+        val context = requireContext()
+        val current = DiagnosticExportStore.currentDisplayPath(context)
+        DialogUtils.showTextInputDialogWithMessage(
+            context,
+            R.string.diagnostic_save_location_title,
+            R.string.diagnostic_save_location_hint,
+            current,
+        ) { input ->
+            DiagnosticExportStore.configureDirectory(context, input)
+                .onSuccess {
+                    view?.let(::updateSaveLocationLabel)
+                    Toast.makeText(context, R.string.diagnostic_save_location_changed, Toast.LENGTH_SHORT).show()
+                }
+                .onFailure {
+                    MaterialAlertDialogBuilder(context, R.style.DarkAlertDialog)
+                        .setTitle(R.string.diagnostic_save_location_invalid)
+                        .setMessage(getString(R.string.diagnostic_save_location_error, input, it.message ?: ""))
+                        .setPositiveButton(android.R.string.ok) { _, _ -> editSaveLocation() }
+                        .setNegativeButton(R.string.close, null)
+                        .show()
+                }
         }
     }
-    private fun export(destination: Uri? = null) {
+
+    private fun export() {
         if (exporting) return
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                requireContext(),
+                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            exportAfterStorageGrant = true
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
         exporting = true
         val context = requireContext().applicationContext
         val date = selectedDate
         val fileName = fileName()
         val button = view?.findViewById<MaterialButton>(R.id.save_diagnostic_report)
+        val locationLabel = view?.findViewById<View>(R.id.diagnostic_save_location_value)
         button?.apply { isEnabled = false; text = getString(R.string.diagnostic_saving_report) }
         view?.findViewById<View>(R.id.export_diagnostic_day)?.isEnabled = false
         view?.findViewById<View>(R.id.choose_diagnostic_location)?.isEnabled = false
+        locationLabel?.apply { isEnabled = false; isClickable = false }
         lifecycleScope.launch {
             val quality = quality() + performance(com.andrerinas.openheadunit.App.provide(context).icocaBridge.manager)
             val result = withContext(Dispatchers.IO) {
@@ -157,14 +222,7 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
                     val report: (java.io.Writer) -> Unit = { out ->
                         DiagnosticReport.write(context, date, quality, out)
                     }
-                    if (destination != null) {
-                        DiagnosticExportStore.write(context.contentResolver, destination, report)
-                        destination to null
-                    } else {
-                        check(Build.VERSION.SDK_INT >= 29)
-                        val uri = DiagnosticExportStore.saveToDownloads(context.contentResolver, fileName, report)
-                        uri to DiagnosticExportStore.savedPath(context.contentResolver, uri, fileName)
-                    }
+                    DiagnosticExportStore.saveReport(context, fileName, report)
                 }
             }
             exporting = false
@@ -172,15 +230,15 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
             button?.apply { isEnabled = true; text = getString(R.string.save_diagnostic_report) }
             view?.findViewById<View>(R.id.export_diagnostic_day)?.isEnabled = true
             view?.findViewById<View>(R.id.choose_diagnostic_location)?.isEnabled = true
-            result.onSuccess { (uri, path) ->
+            locationLabel?.apply { isEnabled = true; isClickable = true }
+            result.onSuccess { saved ->
                 MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
                     .setTitle(getString(R.string.diagnostic_report_saved))
-                    .setMessage(path?.let { getString(R.string.diagnostic_download_path, it) }
-                        ?: getString(R.string.diagnostic_saved_to_your_selected_location))
+                    .setMessage(getString(R.string.diagnostic_report_saved_to_path, saved.displayPath))
                     .setNeutralButton(R.string.diagnostic_open_report) { _, _ ->
                         runCatching {
                             startActivity(Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, "text/plain")
+                                setDataAndType(saved.uri, "text/plain")
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             })
                         }.onFailure {
@@ -191,8 +249,8 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
                         runCatching {
                             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                clipData = android.content.ClipData.newRawUri("Diagnostic report", uri)
+                                putExtra(Intent.EXTRA_STREAM, saved.uri)
+                                clipData = android.content.ClipData.newRawUri("Diagnostic report", saved.uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }, getString(R.string.diagnostic_share_diagnostic_report)))
                         }.onFailure { Toast.makeText(requireContext(), getString(R.string.diagnostic_share_manually), Toast.LENGTH_LONG).show() }
@@ -201,7 +259,7 @@ class DiagnosticsFragment : Fragment(R.layout.fragment_diagnostics) {
                 MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
                     .setTitle(getString(R.string.diagnostic_could_not_save_the_report))
                     .setMessage(getString(R.string.diagnostic_save_failure_hint))
-                    .setPositiveButton(getString(R.string.diagnostic_choose_location)) { _, _ -> chooseLocation() }
+                    .setPositiveButton(getString(R.string.diagnostic_choose_location)) { _, _ -> editSaveLocation() }
                     .setNegativeButton(R.string.close, null).show()
             }
         }

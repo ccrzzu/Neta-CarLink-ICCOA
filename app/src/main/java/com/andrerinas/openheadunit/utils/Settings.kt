@@ -320,6 +320,11 @@ class Settings(private val context: Context) {
         get() = LogLocation.entries.getOrElse(prefs.getInt(KEY_LOG_LOCATION, LogLocation.DEFAULT.ordinal)) { LogLocation.DEFAULT }
         set(value) { prefs.edit().putInt(KEY_LOG_LOCATION, value.ordinal).apply() }
 
+    /** Empty means the default MiAutoLog directory. */
+    var diagnosticSaveDir: String
+        get() = prefs.getString("diagnostic-save-dir", "").orEmpty()
+        set(value) { prefs.edit().putString("diagnostic-save-dir", value).apply() }
+
     /** Whether log capture should be active across restarts. Default: false (disabled). */
     var exporterCaptureEnabled: Boolean
         get() = prefs.getBoolean(KEY_LOG_CAPTURE_ENABLED, false)
