@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -57,7 +59,7 @@ internal class FusionPanel(
     private val prefs = activity.getSharedPreferences("fusion_desktop", 0)
     private var pendingModeReconnect: ProjectionMode? = null
     private val density = host.resources.displayMetrics.density
-    private val layoutManager = GridLayoutManager(activity, 4)
+    private val layoutManager = GridLayoutManager(activity, 3)
 
     private var ordered = emptyList<PhoneApp>()
     private var pinned = emptyList<Int>()
@@ -113,6 +115,7 @@ internal class FusionPanel(
         apps.layoutManager = layoutManager
         apps.adapter = adapter
         apps.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateGrid() }
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateGrid() }
         host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layout() }
         status.isSelected = true
         toggle.setOnClickListener {
@@ -198,38 +201,45 @@ internal class FusionPanel(
         panel.visibility = if (open) View.VISIBLE else View.GONE
         dock.visibility = if (showDock) View.VISIBLE else View.GONE
         toggle.visibility = if (showToggle) View.VISIBLE else View.GONE
-        val dockClearance = if (open && showToggle) dp(228) else 0
+        val dockClearance = 0
         if (apps.paddingBottom != dockClearance) {
             apps.setPadding(apps.paddingLeft, apps.paddingTop, apps.paddingRight, dockClearance)
         }
         updateModeSwitch()
         stylePanel(windowed)
-        if (open && host.width > 0) {
+        val viewport = if (host.width > 0) visibleViewport() else null
+        if (open && viewport != null) {
             val panelWidth = if (windowed) {
-                FusionSidebarPolicy.panelWidth(host.width, density).coerceAtLeast(1)
+                FusionSidebarPolicy.panelWidth(viewport.width(), density).coerceAtLeast(1)
             } else {
-                FrameLayout.LayoutParams.MATCH_PARENT
+                viewport.width().coerceAtLeast(1)
             }
             val sideMargin = if (windowed) FusionSidebarPolicy.panelMarginPx(density) else 0
-            val verticalMargin = if (windowed) dp(12) else 0
-            val panelHeight = if (windowed && host.height > 0) {
-                (host.height - verticalMargin * 2).coerceAtLeast(1)
+            val verticalMargin = if (windowed) dp(20) else 0
+            val panelHeight = if (windowed) {
+                (viewport.height() - verticalMargin * 2).coerceAtLeast(1)
             } else {
-                FrameLayout.LayoutParams.MATCH_PARENT
+                viewport.height().coerceAtLeast(1)
             }
+            val leftMargin = viewport.left + sideMargin
+            val topMargin = viewport.top + verticalMargin
             val lp = panel.layoutParams as FrameLayout.LayoutParams
             if (lp.width != panelWidth || lp.height != panelHeight ||
-                lp.leftMargin != sideMargin || lp.topMargin != verticalMargin ||
-                lp.bottomMargin != verticalMargin
+                lp.leftMargin != leftMargin || lp.topMargin != topMargin ||
+                lp.rightMargin != 0 || lp.bottomMargin != 0 ||
+                lp.gravity != (Gravity.TOP or Gravity.START)
             ) {
+                lp.gravity = Gravity.TOP or Gravity.START
                 lp.width = panelWidth
                 lp.height = panelHeight
-                lp.leftMargin = sideMargin
-                lp.topMargin = verticalMargin
-                lp.bottomMargin = verticalMargin
+                lp.leftMargin = leftMargin
+                lp.topMargin = topMargin
+                lp.rightMargin = 0
+                lp.bottomMargin = 0
                 panel.layoutParams = lp
             }
         }
+        layoutDock()
         // The projection stage always fills the host; the sidebar floats above it so an
         // expanded app never gets squeezed into the strip right of the app list.
         val stageParams = stage.layoutParams as FrameLayout.LayoutParams
@@ -238,8 +248,43 @@ internal class FusionPanel(
             stageParams.marginEnd = 0
             stage.layoutParams = stageParams
         }
-        if (open) panel.post { updateGrid() }
+        if (open) panel.postOnAnimation { updateGrid() }
         onFullscreenListVisibility(open && last.mode == ProjectionMode.FULL_APP)
+    }
+
+    private fun layoutDock() {
+        val lp = dock.layoutParams as? FrameLayout.LayoutParams ?: return
+        val gravity = Gravity.BOTTOM or Gravity.START
+        val left = dp(16)
+        val bottom = dp(80)
+        if (lp.gravity != gravity || lp.leftMargin != left ||
+            lp.topMargin != 0 || lp.bottomMargin != bottom
+        ) {
+            lp.gravity = gravity
+            lp.leftMargin = left
+            lp.topMargin = 0
+            lp.bottomMargin = bottom
+            dock.layoutParams = lp
+        }
+    }
+
+    private fun visibleViewport(): Rect {
+        val hostWidth = host.width.coerceAtLeast(1)
+        val hostHeight = host.height.coerceAtLeast(1)
+        val decor = activity.window?.decorView
+        if (decor == null || decor.width <= 0 || decor.height <= 0) {
+            return Rect(0, 0, hostWidth, hostHeight)
+        }
+        val decorLoc = IntArray(2)
+        val hostLoc = IntArray(2)
+        decor.getLocationOnScreen(decorLoc)
+        host.getLocationOnScreen(hostLoc)
+        val left = (decorLoc[0] - hostLoc[0]).coerceIn(0, hostWidth)
+        val top = (decorLoc[1] - hostLoc[1]).coerceIn(0, hostHeight)
+        val right = (decorLoc[0] + decor.width - hostLoc[0]).coerceIn(left, hostWidth)
+        val bottom = (decorLoc[1] + decor.height - hostLoc[1]).coerceIn(top, hostHeight)
+        return if (right > left && bottom > top) Rect(left, top, right, bottom)
+        else Rect(0, 0, hostWidth, hostHeight)
     }
 
     private fun stylePanel(windowed: Boolean) {
@@ -264,9 +309,9 @@ internal class FusionPanel(
         styleCapsuleHeader(fullscreen = !windowed)
         if (windowed) {
             apps.background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.argb(188, 8, 18, 31))
-                setStroke(dp(1), Color.argb(40, 255, 255, 255))
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.argb(224, 18, 21, 28))
+                setStroke(dp(1), Color.argb(36, 255, 255, 255))
             }
             apps.clipToOutline = true
         } else {
@@ -276,15 +321,16 @@ internal class FusionPanel(
     }
 
     private fun styleCapsuleHeader(fullscreen: Boolean) {
+        val headerHeight = dp(if (fullscreen) 80 else 64)
         header.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                Color.argb(184, 38, 47, 66),
-                Color.argb(150, 10, 15, 26),
+                Color.argb(230, 42, 45, 52),
+                Color.argb(214, 22, 24, 30),
             ),
         ).apply {
-            cornerRadius = dp(32).toFloat()
-            setStroke(dp(1), Color.argb(56, 255, 255, 255))
+            cornerRadius = headerHeight / 2f
+            setStroke(dp(1), Color.argb(42, 255, 255, 255))
         }
         header.clipToOutline = true
         header.elevation = dp(2).toFloat()
@@ -293,16 +339,27 @@ internal class FusionPanel(
             it.marginStart = side
             it.marginEnd = side
             it.topMargin = if (fullscreen) dp(12) else 0
-            it.bottomMargin = dp(8)
+            it.bottomMargin = dp(if (fullscreen) 8 else 12)
+            it.height = headerHeight
             header.layoutParams = it
         }
-        header.setPadding(dp(12), 0, dp(8), 0)
+        header.setPadding(
+            dp(if (fullscreen) 18 else 14),
+            0,
+            dp(if (fullscreen) 12 else 8),
+            0,
+        )
+        resizeCapsuleView(phoneIcon, dp(if (fullscreen) 36 else 30))
+        resizeCapsuleView(refresh, dp(if (fullscreen) 52 else 44))
+        resizeCapsuleView(close, dp(if (fullscreen) 52 else 44))
         phoneIcon.background = phoneIcon.context.getDrawable(
             R.drawable.bg_fusion_phone_halo,
         )
         phoneIcon.setPadding(dp(2), dp(2), dp(2), dp(2))
         heading.setTextColor(Color.argb(246, 255, 255, 255))
         status.setTextColor(Color.argb(208, 226, 236, 250))
+        heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (fullscreen) 20f else 18f)
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (fullscreen) 14f else 13f)
         refresh.background = refresh.context.getDrawable(
             R.drawable.bg_fusion_capsule_action,
         )
@@ -324,6 +381,14 @@ internal class FusionPanel(
         )
     }
 
+    private fun resizeCapsuleView(view: View, size: Int) {
+        val lp = view.layoutParams
+        if (lp.width == size && lp.height == size) return
+        lp.width = size
+        lp.height = size
+        view.layoutParams = lp
+    }
+
     private fun updateGrid() {
         val width = apps.width
         val height = apps.height
@@ -331,10 +396,13 @@ internal class FusionPanel(
         val landscape = host.resources.configuration.screenWidthDp >=
             host.resources.configuration.screenHeightDp
         val windowed = last.mode == ProjectionMode.WINDOW_APP
-        // Mode, not transient panel layout state, owns the grid shape. The window sidebar is
-        // always four columns; full-screen uses eight landscape or five portrait columns.
-        val columns = fusionColumns(last.mode, landscape)
-        val rows = fusionRows(last.mode, landscape)
+        val widthDp = (width / density).roundToInt().coerceAtLeast(1)
+        val heightDp = (height / density).roundToInt().coerceAtLeast(1)
+        // The sidebar stays three compact columns. Full-screen keeps a fixed large icon and
+        // derives its column/row count from the actually visible viewport, so half-screen
+        // windows drop columns instead of clipping the right side.
+        val columns = fusionColumns(last.mode, landscape, widthDp)
+        val rows = fusionRows(last.mode, landscape, heightDp)
         val nextHeight = (height / rows).coerceAtLeast((96 * density).toInt())
         if (layoutManager.spanCount != columns || cellHeight != nextHeight ||
             compactCells != windowed
@@ -380,7 +448,8 @@ internal class FusionPanel(
 
         layout()
         status.text = state.status
-        val showStatus = state.status.isNotBlank()
+        val showStatus = state.status.isNotBlank() &&
+            !(state.apps.isNotEmpty() && state.status.startsWith("可用应用"))
         heading.visibility = if (showStatus) View.GONE else View.VISIBLE
         status.visibility = if (showStatus) View.VISIBLE else View.GONE
         if (showStatus && (!status.isSelected || state.status != previous.status)) {
@@ -399,7 +468,7 @@ internal class FusionPanel(
                 if (ordered.isNotEmpty()) adapter.notifyItemRangeChanged(0, ordered.size)
             }
         }
-        panel.post { updateGrid() }
+        panel.postOnAnimation { updateGrid() }
     }
 
     private fun read(key: String) = prefs.getString("$key.${last.profile}", null)

@@ -6,8 +6,8 @@ import org.junit.Test
 class FusionGridTest {
     @Test fun windowGridNeverChangesWithTransientOrientation() {
         val window = ProjectionMode.WINDOW_APP
-        assertEquals(4, fusionColumns(window, landscape = true))
-        assertEquals(4, fusionColumns(window, landscape = false))
+        assertEquals(3, fusionColumns(window, landscape = true))
+        assertEquals(3, fusionColumns(window, landscape = false))
         assertEquals(4, fusionRows(window, landscape = true))
         assertEquals(4, fusionRows(window, landscape = false))
     }
@@ -16,6 +16,25 @@ class FusionGridTest {
         val full = ProjectionMode.FULL_APP
         assertEquals(8, fusionColumns(full, landscape = true))
         assertEquals(5, fusionColumns(full, landscape = false))
+    }
+
+    @Test fun fullScreenColumnsFollowTheVisibleWidth() {
+        val full = ProjectionMode.FULL_APP
+        assertEquals(8, fusionColumns(full, landscape = true, widthDp = 1920))
+        assertEquals(7, fusionColumns(full, landscape = true, widthDp = 1440))
+        assertEquals(6, fusionColumns(full, landscape = true, widthDp = 1280))
+        assertEquals(5, fusionColumns(full, landscape = true, widthDp = 1080))
+        assertEquals(4, fusionColumns(full, landscape = true, widthDp = 960))
+        assertEquals(3, fusionColumns(full, landscape = true, widthDp = 720))
+        assertEquals(1, fusionColumns(full, landscape = true, widthDp = 180))
+    }
+
+    @Test fun fullScreenRowsShrinkBeforeIconsWouldShrink() {
+        val full = ProjectionMode.FULL_APP
+        assertEquals(5, fusionRows(full, landscape = true, heightDp = 1080))
+        assertEquals(3, fusionRows(full, landscape = true, heightDp = 540))
+        assertEquals(2, fusionRows(full, landscape = true, heightDp = 400))
+        assertEquals(7, fusionRows(full, landscape = false, heightDp = 1920))
     }
 
     @Test fun adaptToNarrowAndLandscapePanels() {

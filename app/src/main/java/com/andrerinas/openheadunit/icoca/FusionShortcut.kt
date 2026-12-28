@@ -86,20 +86,22 @@ internal class FusionShortcut(context: Context) : LinearLayout(context) {
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val captionHeight = caption.lineHeight.coerceAtLeast(dp(20))
         val availableHeight =
-            (height - captionHeight - dp(if (compact) 6 else 12)).coerceAtLeast(dp(28))
+            (height - captionHeight - dp(12)).coerceAtLeast(dp(28))
         val availableWidth =
             (width - dp(if (compact) 12 else 16)).coerceAtLeast(dp(28))
         val fit = minOf(availableWidth, availableHeight)
-        // Keep the window icons small; the narrower four-column sidebar tightens their spacing.
-        val factor = if (compact) 0.58f else 0.72f
-        val maxIcon = dp(if (compact) 40 else 92)
-        val size = minOf((fit * factor).roundToInt(), maxIcon).coerceAtLeast(dp(24))
+        // Full-screen icons keep one visual size; only the surrounding grid changes with width.
+        val size = if (compact) {
+            minOf((fit * 0.72f).roundToInt(), dp(72)).coerceAtLeast(dp(24))
+        } else {
+            minOf(dp(92), availableWidth, availableHeight).coerceAtLeast(dp(24))
+        }
         artwork.layoutParams = (artwork.layoutParams as LayoutParams).apply {
             this.width = size
             this.height = size
         }
-        (caption.layoutParams as LayoutParams).topMargin = dp(if (compact) 5 else 8)
-        caption.textSize = if (compact) 12f else 15f
+        (caption.layoutParams as LayoutParams).topMargin = dp(8)
+        caption.textSize = 15f
         initial.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * 0.42f)
         val pinSize = (size * 0.22f).roundToInt().coerceIn(dp(20), dp(34))
         pin.layoutParams = FrameLayout.LayoutParams(pinSize, pinSize, Gravity.TOP or Gravity.END)

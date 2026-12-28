@@ -6,13 +6,19 @@ import org.junit.Test
 
 class FusionSidebarPolicyTest {
     @Test
-    fun landscapePanelHasACompactWidthCeiling() {
-        assertEquals(660, FusionSidebarPolicy.panelWidth(2460, 2.75f))
+    fun landscapePanelUsesCompactThreeColumnWidth() {
+        assertEquals(590, FusionSidebarPolicy.panelWidth(2460, 2.75f))
     }
 
     @Test
-    fun narrowPortraitHostKeepsEnoughRoomForFourColumns() {
-        assertEquals(440, FusionSidebarPolicy.panelWidth(1080, 2.75f))
+    fun narrowPortraitHostKeepsEnoughRoomForThreeColumns() {
+        assertEquals(497, FusionSidebarPolicy.panelWidth(1080, 2.75f))
+    }
+
+    @Test
+    fun wideLowDensityHeadUnitKeepsSidebarCompact() {
+        assertEquals(240, FusionSidebarPolicy.panelWidth(1920, 1f))
+        assertEquals(384, FusionSidebarPolicy.panelWidth(1920, 1.6f))
     }
 
     @Test
@@ -22,7 +28,7 @@ class FusionSidebarPolicyTest {
             density = 2.75f,
             floatingWindowWidth = 450,
         )
-        assertEquals(682 + 33, x)
+        assertEquals(887, x)
         assertTrue(x > FusionSidebarPolicy.panelWidth(2460, 2.75f))
     }
 
