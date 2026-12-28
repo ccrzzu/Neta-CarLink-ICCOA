@@ -248,6 +248,7 @@ public class IccoaManager {
         unplugged = false;
         // The registered SDK receiver owns every normal attach, including the AOA transition.
         if (guard.paused && replug) guard.paused = false;
+        if (refreshQualityBeforeAttach()) return;
         if (!detectionEnabled && sdkReady && guard.mayAdvertise(sessionActive || castStarted)) {
             traceUsb("resume disabled USB detection");
             doAdvertise();
@@ -990,8 +991,10 @@ public class IccoaManager {
     // Only consumed by the existing idle quality refresh. Never resize a live SDK session.
     public void rememberDisplaySize(int w, int h) {
         if (w < 16 || h < 16) return;
+        boolean changed = w != availableWidth || h != availableHeight;
         availableWidth = w;
         availableHeight = h;
+        if (changed && sdkReady) scheduleIdleQualityCheck();
     }
 
     public void setScreenSize(int w, int h) {
@@ -1027,6 +1030,38 @@ public class IccoaManager {
         scheduleIdleQualityCheck();
     }
 
+    private CastQuality latestQuality() {
+        if (availableWidth < 16 || availableHeight < 16) return null;
+        return CastQuality.read(appCtx, availableWidth, availableHeight);
+    }
+
+    private boolean applyLatestQuality(String reason) {
+        CastQuality next = latestQuality();
+        if (next == null || next.equals(quality)) return false;
+        log("投屏参数重算（" + reason + "） " + quality + " -> " + next);
+        applyQuality(next);
+        return true;
+    }
+
+    /**
+     * A phone may attach immediately after a display/settings change. Re-init the idle SDK with
+     * the fresh canvas and quality before forwarding the USB device so the new session cannot
+     * inherit a boot-time canvas.
+     */
+    private boolean refreshQualityBeforeAttach() {
+        if (!sdkReady || adapter == null || sessionActive || castStarted
+                || guard.paused || guard.negotiating || guard.ending || pendingDisconnect != null) {
+            return false;
+        }
+        CastQuality next = latestQuality();
+        if (next == null || next.equals(quality)) return false;
+        log("USB attach 前画质/画布变化 " + quality + " -> " + next + "，重建 SDK");
+        releaseAdapter(true);
+        applyQuality(next);
+        start();
+        return true;
+    }
+
     /**
      * User explicitly selected another projection mode. A running session cannot change the
      * mode negotiated at SDK init, so release the old instance and immediately initialize the
@@ -1040,6 +1075,7 @@ public class IccoaManager {
             recordEnd("切换投屏模式", false);
             releaseAdapter(sdkInitialized);
         }
+        applyLatestQuality("切换投屏模式");
         guard.paused = false;
         guard.negotiating = false;
         if (trackedUsb != null) unplugged = false;
@@ -1115,6 +1151,7 @@ public class IccoaManager {
     public void start() {
         cancelPendingModeRestart();
         if (isRunning()) return;
+        if (!sessionActive && !castStarted) applyLatestQuality("启动");
         if (!guard.canStart(screenW, screenH, sessionActive || castStarted)) return;
         log("=== 启动（ICCOA CarLink）===");
         registerAdditionalUsbPhoneVendors();
@@ -2239,9 +2276,13 @@ public class IccoaManager {
         int densityDpi = dm.densityDpi;
         int dpi = quality.getDpi();
         int physical = DeviceDisplay.physicalDpi(appCtx);
-        int realDpi = ProjectionDensity.resolve(dm.widthPixels, dm.heightPixels, densityDpi, physical, dpi);
+        int[] panel = DeviceDisplay.realSizePx(appCtx);
+        int panelW = panel[0] > 0 ? panel[0] : dm.widthPixels;
+        int panelH = panel[1] > 0 ? panel[1] : dm.heightPixels;
+        int realDpi = ProjectionDensity.resolve(panelW, panelH, densityDpi, physical, dpi);
         reportedRealDpi = realDpi;
-        log("DPI logical=" + dpi + " physical=" + physical + " realDpi=" + realDpi);
+        log("DPI logical=" + dpi + " physical=" + physical + " realDpi=" + realDpi
+                + " panel=" + panelW + "x" + panelH);
         int fps = quality.getFps();
         int sw = Math.max(1, screenW), sh = Math.max(1, screenH);
         int vw = Math.max(1, videoW), vh = Math.max(1, videoH);

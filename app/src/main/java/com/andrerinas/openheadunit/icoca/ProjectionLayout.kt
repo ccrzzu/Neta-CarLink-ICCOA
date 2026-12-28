@@ -40,12 +40,15 @@ internal object ProjectionLayout {
         return aligned(height - bar)
     }
 
-    fun videoSize(width: Int, height: Int, longLimit: Int = 0, shortLimit: Int = 0, cards: Boolean = false): Pair<Int, Int>? {
+    fun videoSize(width: Int, height: Int, longLimit: Int = 0, shortLimit: Int = 0,
+                  cards: Boolean = false, allowUpscale: Boolean = false): Pair<Int, Int>? {
         if (width < 16 || height < 16) return null
         val stage = stageHeight(width, height, cards)
-        val scale = if (longLimit <= 0 || shortLimit <= 0) 1.0 else minOf(
-            1.0, longLimit.toDouble() / maxOf(width, stage), shortLimit.toDouble() / minOf(width, stage)
+        val limitScale = if (longLimit <= 0 || shortLimit <= 0) 1.0 else minOf(
+            longLimit.toDouble() / maxOf(width, stage),
+            shortLimit.toDouble() / minOf(width, stage),
         )
+        val scale = if (allowUpscale) limitScale else minOf(1.0, limitScale)
         // AVC uses even dimensions. Keep native 1080 lines instead of cropping to 1072.
         fun even(px: Int) = ((px * scale + 1e-6).toInt() / 2 * 2).coerceAtLeast(16)
         return even(width) to even(stage)

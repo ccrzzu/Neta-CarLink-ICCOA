@@ -39,6 +39,27 @@ class ProjectionLayoutTest {
         assertEquals(140, dpi(140, 160))
     }
 
+    @Test fun manual1080pUsesTheFullMatchingPanel() {
+        val quality = CastQuality.select(
+            1920, 1080, 1920, 1080, 0, 160, 60, { _, _, _ -> true },
+        )
+        assertEquals(1920 to 1080, quality.width to quality.height)
+    }
+
+    @Test fun manualPresetNeverUpscalesBeyondTheNativePanel() {
+        val quality = CastQuality.select(
+            1280, 720, 1920, 1080, 0, 160, 60, { _, _, _ -> true },
+        )
+        assertEquals(1280 to 720, quality.width to quality.height)
+    }
+
+    @Test fun manual720pDownscalesAFullHdPanel() {
+        val quality = CastQuality.select(
+            1920, 1080, 1280, 720, 0, 160, 60, { _, _, _ -> true },
+        )
+        assertEquals(1280 to 720, quality.width to quality.height)
+    }
+
     @Test fun landscapeLeavesSpaceForNavigation() {
         for ((w, h) in listOf(1920 to 1080, 1920 to 960, 1280 to 720, 2560 to 1440)) {
             assertFalse(ProjectionLayout.showCards(w, h))

@@ -25,13 +25,13 @@ import androidx.annotation.RequiresApi;
  * 无害，实际是把错误静默地写进协商结果：手机端收到 1920x720 就会按 1920x720 编码，之后再
  * 没有任何环节会纠正它。调用方的责任是<b>重试</b>（见 {@code MainActivity.startIcocaLink}）。
  *
- * <p>取值优先级（越靠前越贴近「实际用来出画的那块画布」）：
+ * <p>取值优先级（协商画布以物理屏为准，避免把开机/锁定阶段的临时窗口尺寸写进 SDK）：
  * <ol>
- *   <li>{@code WindowManager#getCurrentWindowMetrics()}（API 30+）—— 当前窗口的实际边界，
- *       分屏 / 多窗口 / 自由缩放窗口下会跟着变，这正是「窗口缩放」要响应的那个值；</li>
- *   <li>{@code Display#getRealMetrics()} —— 这块屏的物理像素（含系统栏）；</li>
- *   <li>{@code Resources#getDisplayMetrics()} —— 最后兜底，通常是<b>可用区域</b>（不含系统栏），
- *       比真实分辨率小一点，但总比编一个强。</li>
+ *   <li>{@code Display#getRealMetrics()} —— 这块屏的物理像素（含系统栏），这是手机端
+ *       需要协商的投影画布；</li>
+ *   <li>{@code WindowManager#getCurrentWindowMetrics()}（API 30+）—— 物理尺寸不可用时才
+ *       退回当前窗口边界；</li>
+ *   <li>{@code Resources#getDisplayMetrics()} —— 最后兜底。</li>
  * </ol>
  *
  * <p><b>多显示器</b>：优先用 {@code Context#getDisplay()}（API 30+）。Activity 挂在哪块屏上，
@@ -61,16 +61,34 @@ public final class DeviceDisplay {
     public static int[] usableSizePx(Context ctx, boolean excludeSystemBars) {
         if (ctx == null) return new int[]{NOT_READY, NOT_READY};
 
-        int[] size = currentWindowBounds(ctx, excludeSystemBars);
-        if (ready(size)) return size;
-
-        if (!excludeSystemBars) {
-            size = realDisplayMetrics(ctx);
-            if (ready(size)) return size;
+        // Projection negotiates against the physical panel, not MainActivity's transient
+        // window. During locked boot / screen-off this window can be a small temporary bound.
+        int[] size = realDisplayMetrics(ctx);
+        if (ready(size)) {
+            return excludeSystemBars ? subtractSystemBars(ctx, size) : size;
         }
+
+        size = currentWindowBounds(ctx, excludeSystemBars);
+        if (ready(size)) return size;
 
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         return new int[]{Math.max(NOT_READY, dm.widthPixels), Math.max(NOT_READY, dm.heightPixels)};
+    }
+
+    private static int[] subtractSystemBars(Context ctx, int[] size) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null) {
+                WindowMetrics metrics = wm.getCurrentWindowMetrics();
+                Insets insets = metrics.getWindowInsets()
+                        .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
+                return new int[]{
+                        Math.max(NOT_READY, size[0] - insets.left - insets.right),
+                        Math.max(NOT_READY, size[1] - insets.top - insets.bottom),
+                };
+            }
+        }
+        return size;
     }
 
     /**

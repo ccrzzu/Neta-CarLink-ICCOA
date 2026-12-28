@@ -27,10 +27,20 @@ data class CastQuality(val width: Int, val height: Int, val dpi: Int, val fps: I
                             fps: Int, supported: (Int, Int, Int) -> Boolean, cards: Boolean = false): CastQuality {
             val rate = if (fps == 30) 30 else 60
             val dpi = (if (density > 0) density else panelDpi).coerceIn(110, 640)
-            val requested = requireNotNull(ProjectionLayout.videoSize(w, h, maxW, maxH, cards))
-            // Only step down. Never enlarge a low-resolution panel to match a preset.
-            for ((x, y) in listOf(requested, ProjectionLayout.videoSize(w, h, 2560, 1440, cards)!!,
-                    ProjectionLayout.videoSize(w, h, 1920, 1080, cards)!!).distinct()) {
+            val native = requireNotNull(ProjectionLayout.videoSize(w, h, cards = cards))
+            fun target(longLimit: Int, shortLimit: Int): Pair<Int, Int> {
+                if (longLimit <= 0 || shortLimit <= 0) return native
+                val scaled = requireNotNull(
+                    ProjectionLayout.videoSize(
+                        w, h, longLimit, shortLimit, cards = cards, allowUpscale = true,
+                    ),
+                )
+                // A manual preset may rise to a matching panel, but never above the panel's
+                // native stage. On 1920x1080 this makes 1080p mean exactly 1920x1080.
+                return if (scaled.first > native.first || scaled.second > native.second) native else scaled
+            }
+            val requested = target(maxW, maxH)
+            for ((x, y) in listOf(requested, target(2560, 1440), target(1920, 1080)).distinct()) {
                 if (x > requested.first || y > requested.second) continue
                 if (maxOf(x, y) <= 1920 && minOf(x, y) <= 1080 || supported(x, y, rate))
                     return CastQuality(x, y, dpi, rate)

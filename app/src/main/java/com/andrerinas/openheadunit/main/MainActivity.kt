@@ -55,6 +55,8 @@ class MainActivity : BaseActivity() {
 
     /** Guards against stacking a second screen-size retry chain from a repeated onResume. */
     private var screenSizeRetrying = false
+    private var displayDeferredLogged = false
+    private var displayReadyRetryScheduled = false
     private var isFinishReceiverRegistered = false
     private var isRecreateReceiverRegistered = false
 
@@ -265,6 +267,15 @@ class MainActivity : BaseActivity() {
     private fun startIcocaLink(attempt: Int = 0) {
         val bridge = App.provide(this).icocaBridge
         if (isFinishing || isDestroyed) return
+        if (!displayReadyForNegotiation()) {
+            if (!displayDeferredLogged) {
+                displayDeferredLogged = true
+                AppLog.i("ICCOA: display not ready (screen off or user locked) — defer link start")
+            }
+            scheduleDisplayReadyRetryIfNeeded()
+            return
+        }
+        displayDeferredLogged = false
         if (bridge.isStarted) {
             currentScreenSize()?.let { bridge.manager.rememberDisplaySize(it.first, it.second) }
             return
@@ -317,6 +328,32 @@ class MainActivity : BaseActivity() {
         return if (width >= 16 && height >= 16) width to height else null
     }
 
+    private fun displayInteractiveAndUnlocked(): Boolean {
+        val power = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (power != null && !power.isInteractive) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val users = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+            if (users != null && !users.isUserUnlocked) return false
+        }
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        return keyguard == null || !keyguard.isKeyguardLocked
+    }
+
+    private fun displayReadyForNegotiation(): Boolean =
+        displayInteractiveAndUnlocked() &&
+            SystemClock.elapsedRealtime() >= BOOT_DISPLAY_SETTLE_MS
+
+    private fun scheduleDisplayReadyRetryIfNeeded() {
+        if (displayReadyRetryScheduled || !displayInteractiveAndUnlocked()) return
+        val remaining = BOOT_DISPLAY_SETTLE_MS - SystemClock.elapsedRealtime()
+        if (remaining <= 0L) return
+        displayReadyRetryScheduled = true
+        window.decorView.postDelayed({
+            displayReadyRetryScheduled = false
+            ensureIcocaStarted()
+        }, remaining + 100L)
+    }
+
     /**
      * Starts the ICCOA link once, and only once the Bluetooth permissions are in hand.
      *
@@ -327,7 +364,6 @@ class MainActivity : BaseActivity() {
      *    re-advertises and resets cast state), so the `isStarted` check keeps onResume idempotent.
      */
     private fun ensureIcocaStarted() {
-        if (App.provide(this).icocaBridge.isStarted) return
         if (!AppPermissions.bluetoothReady(this)) {
             AppLog.i("ICCOA: Bluetooth permission not granted yet — deferring link start")
             return
@@ -1034,6 +1070,7 @@ class MainActivity : BaseActivity() {
 
         /** How many times to re-measure the panel before giving up on starting the link. */
         private const val SCREEN_SIZE_RETRY_MAX = 6
+        private const val BOOT_DISPLAY_SETTLE_MS = 30_000L
         const val EXTRA_LAUNCH_SOURCE = "launch_source"
 
         /** Launch sources that mean the app opened itself, with nobody necessarily watching. */
