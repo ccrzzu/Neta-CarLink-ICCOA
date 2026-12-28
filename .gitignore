@@ -97,6 +97,10 @@ secrets.properties
 # Local push credential (never commit)
 .gh-push-token
 
+# Python bytecode cache
+__pycache__/
+*.py[cod]
+
 # Scratch space used by local research/verification runs
 .work/
 /.iccoa17/
