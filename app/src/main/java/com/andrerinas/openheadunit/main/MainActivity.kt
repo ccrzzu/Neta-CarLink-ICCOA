@@ -179,6 +179,10 @@ class MainActivity : BaseActivity() {
 
         val navHostFragment = supportFragmentManager.findFragmentById(R.id.main_content) as androidx.navigation.fragment.NavHostFragment
         val navController = navHostFragment.navController
+        if (intent?.getBooleanExtra(EXTRA_RETURN_TO_MODE_HOME, false) == true) {
+            intent?.removeExtra(EXTRA_RETURN_TO_MODE_HOME)
+            navController.popBackStack(R.id.homeFragment, false)
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -854,6 +858,13 @@ class MainActivity : BaseActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_RETURN_TO_MODE_HOME, false)) {
+            intent.removeExtra(EXTRA_RETURN_TO_MODE_HOME)
+            val navHostFragment =
+                supportFragmentManager.findFragmentById(R.id.main_content) as? androidx.navigation.fragment.NavHostFragment
+            navHostFragment?.navController?.popBackStack(R.id.homeFragment, false)
+        }
         handleLaunchIntent(intent)
     }
 
@@ -1072,6 +1083,7 @@ class MainActivity : BaseActivity() {
         private const val SCREEN_SIZE_RETRY_MAX = 6
         private const val BOOT_DISPLAY_SETTLE_MS = 30_000L
         const val EXTRA_LAUNCH_SOURCE = "launch_source"
+        const val EXTRA_RETURN_TO_MODE_HOME = "return_to_mode_home"
 
         /** Launch sources that mean the app opened itself, with nobody necessarily watching. */
         private val AUTOMATIC_LAUNCH_SOURCES = setOf(

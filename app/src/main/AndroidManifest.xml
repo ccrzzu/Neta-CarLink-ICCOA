@@ -177,19 +177,26 @@
 
 
         <activity
-            android:name=".main.MainActivity"
-            android:configChanges="keyboardHidden|uiMode"
+            android:name=".main.LauncherRouterActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:theme="@style/SplashTheme">
-
-            <!-- Primary Launcher Filter -->
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@style/AppTheme.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".main.MainActivity"
+            android:configChanges="keyboardHidden|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/SplashTheme">
 
             <!-- Navigation Role Registration (allows selecting as default nav app) -->
             <intent-filter>
