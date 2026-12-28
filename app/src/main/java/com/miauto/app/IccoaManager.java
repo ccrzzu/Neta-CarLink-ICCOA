@@ -429,6 +429,9 @@ public class IccoaManager {
         lastDisplayAppId = -1;
         projectionBackgrounded = false;
         allowBlackFrameAppRestore = false;
+        displayLaunchWaiting = false;
+        displayLaunchAppId = -1;
+        main.removeCallbacks(displayLaunchTimeout);
         clearDisplayResume();
         simpleLauncherActive = false;
         mirrorRequested = -1;
@@ -454,6 +457,19 @@ public class IccoaManager {
     public boolean isCasting() { return castStarted; }
     public boolean isFrameReady() { return castStarted && frameReady; }
     public int getCastGeneration() { return castGeneration; }
+    public boolean isDisplayResumePending() { return displayResumePending; }
+    public boolean isDisplayRecoveryActive() {
+        return displayResumePending || displayLaunchWaiting;
+    }
+
+    /** Prepare the last app before MainActivity routes a manual launcher tap to projection. */
+    public boolean prepareProjectionReturn() {
+        if (!sessionActive || adapter == null || isEnding()) return false;
+        if (!frameReady && !displayResumePending) {
+            markDisplayResume("launcher-return");
+        }
+        return true;
+    }
 
     // ---- 状态机 ----
     private volatile boolean sdkInitialized = false;
@@ -767,6 +783,8 @@ public class IccoaManager {
     public void onProjectionBackgrounded() {
         if (adapter == null || !sessionActive || isEnding()) return;
         projectionBackgrounded = true;
+        displayRecoveryForeground = false;
+        main.removeCallbacks(displayResumeTimeout);
         allowBlackFrameAppRestore = true;
         if (displayResumePending) return;
         if (!castStarted && displayAppId < 0 && lastDisplayAppId < 0
@@ -791,17 +809,35 @@ public class IccoaManager {
         displayResumePhoneId = phone;
         displayResumeAppId = appId;
         log("Display resume armed reason=" + reason + " app=" + displayResumeAppId);
+        scheduleDisplayResumeTimeout();
     }
 
     private void clearDisplayResume() {
         displayResumePending = false;
         displayResumePhoneId = null;
         displayResumeAppId = -1;
+        main.removeCallbacks(displayResumeTimeout);
     }
 
     /** Projection page is visible again. Keep the background flag only while restore is pending. */
     public void onProjectionForegrounded() {
+        displayRecoveryForeground = true;
+        if (displayResumePending) scheduleDisplayResumeTimeout();
         if (!displayResumePending) projectionBackgrounded = false;
+    }
+
+    private void scheduleDisplayResumeTimeout() {
+        main.removeCallbacks(displayResumeTimeout);
+        if (displayResumePending && displayRecoveryForeground) {
+            main.postDelayed(displayResumeTimeout, DISPLAY_RESUME_TIMEOUT_MS);
+        }
+    }
+
+    private void scheduleDisplayLaunchTimeout(int appId) {
+        main.removeCallbacks(displayLaunchTimeout);
+        displayLaunchWaiting = true;
+        displayLaunchAppId = appId;
+        main.postDelayed(displayLaunchTimeout, DISPLAY_LAUNCH_TIMEOUT_MS);
     }
 
     private void pauseCastForBackground(String reason) {
@@ -824,6 +860,9 @@ public class IccoaManager {
         allowBlackFrameAppRestore = true;
         if (phone == null || phone.isEmpty() || appId < 0) return;
         restoreDisplayApp(phone, appId, "surface-ready");
+        if (DisplayResumePolicy.restoreWithStartApp(chosenMode)) {
+            scheduleDisplayLaunchTimeout(appId);
+        }
     }
 
     /** Relaunch the last fusion app the same way the app-list tap does after a black screen. */
@@ -940,10 +979,27 @@ public class IccoaManager {
     private String lastDisplayPhoneId;
     private int lastDisplayAppId = -1;
     private boolean displayResumePending;
+    private boolean displayLaunchWaiting;
+    private boolean displayRecoveryForeground;
+    private int displayLaunchAppId = -1;
     private boolean projectionBackgrounded;
     private boolean allowBlackFrameAppRestore;
     private String displayResumePhoneId;
     private int displayResumeAppId = -1;
+    private static final long DISPLAY_RESUME_TIMEOUT_MS = 12_000L;
+    private static final long DISPLAY_LAUNCH_TIMEOUT_MS = 8_000L;
+    private final Runnable displayResumeTimeout = () -> {
+        if (!displayResumePending) return;
+        log("Display resume timeout app=" + displayResumeAppId + "; returning to app list");
+        clearDisplayResume();
+        projectionBackgrounded = false;
+    };
+    private final Runnable displayLaunchTimeout = () -> {
+        if (!displayLaunchWaiting) return;
+        log("Display launch wait timeout app=" + displayLaunchAppId);
+        displayLaunchWaiting = false;
+        displayLaunchAppId = -1;
+    };
     private volatile long negotiationEpoch = -1;
 
     private ProjectionMode savedMode() {
@@ -2039,7 +2095,31 @@ public class IccoaManager {
         log("DisplayMode epoch=" + epoch + " app=" + appId + " " + detail + " switch=" + allowedSwitch);
         main.post(() -> {
             if (epoch != getSessionEpoch()) return;
-            if (show && displayResumePending && appId != displayResumeAppId) {
+            String stateName = state instanceof Enum ? ((Enum<?>) state).name() : String.valueOf(state);
+            boolean active = show && !"STOPPED".equals(stateName) && !"DESTROYED".equals(stateName);
+            if (sessionActive) displayDetails = detail;
+            displayAppId = DisplayResumePolicy.currentAppAfter(displayAppId, appId, active);
+            if (active) {
+                displayPhoneId = phoneId;
+                if (DisplayResumePolicy.rememberApp(appId)) {
+                    lastDisplayPhoneId = phoneId;
+                    lastDisplayAppId = appId;
+                }
+            }
+            if (displayListener != null) {
+                displayListener.onDisplayState(epoch, phoneId, appId, show, width, height,
+                        stateName, displayName, allowedSwitch);
+            }
+            if (chosenMode == ProjectionMode.FULL_APP || chosenMode == ProjectionMode.WINDOW_APP) {
+                fusion.changed(epoch, phoneId, appId, show, width, height,
+                        stateName, displayName);
+            }
+            if (active && displayLaunchWaiting && appId == displayLaunchAppId) {
+                displayLaunchWaiting = false;
+                displayLaunchAppId = -1;
+                main.removeCallbacks(displayLaunchTimeout);
+            }
+            if (active && displayResumePending && appId != displayResumeAppId) {
                 log("Display resume replaced by app=" + appId);
                 clearDisplayResume();
             } else if (!show && displayResumePending && appId == displayResumeAppId) {
@@ -2050,22 +2130,6 @@ public class IccoaManager {
                     log("Display resume cancelled by app stop=" + appId);
                     clearDisplayResume();
                 }
-            }
-            if (sessionActive) displayDetails = detail;
-            displayPhoneId = phoneId;
-            displayAppId = show ? appId : (displayAppId == appId ? -1 : displayAppId);
-            if (show && DisplayResumePolicy.rememberApp(appId)) {
-                lastDisplayPhoneId = phoneId;
-                lastDisplayAppId = appId;
-            }
-            String stateName = state instanceof Enum ? ((Enum<?>) state).name() : String.valueOf(state);
-            if (displayListener != null) {
-                displayListener.onDisplayState(epoch, phoneId, appId, show, width, height,
-                        stateName, displayName, allowedSwitch);
-            }
-            if (chosenMode == ProjectionMode.FULL_APP || chosenMode == ProjectionMode.WINDOW_APP) {
-                fusion.changed(epoch, phoneId, appId, show, width, height,
-                        stateName, displayName);
             }
         });
     }

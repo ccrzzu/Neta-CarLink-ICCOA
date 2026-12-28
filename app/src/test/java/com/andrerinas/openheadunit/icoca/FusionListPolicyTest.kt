@@ -56,6 +56,18 @@ class FusionListPolicyTest {
     }
 
     @Test
+    fun backgroundRestoreKeepsTheSurfaceWhileTheListIsVisible() {
+        assertFalse(
+            FusionListPolicy.hideActivitySurface(
+                mode = ProjectionMode.FULL_APP,
+                fullscreenListOpen = true,
+                hasApp = false,
+                recoveryActive = true,
+            ),
+        )
+    }
+
+    @Test
     fun windowModeKeepsTheSidebarAndFloatingSurface() {
         assertFalse(FusionListPolicy.closesOnLaunch(ProjectionMode.WINDOW_APP))
         assertFalse(FusionListPolicy.reopenWhenIdle(ProjectionMode.WINDOW_APP))

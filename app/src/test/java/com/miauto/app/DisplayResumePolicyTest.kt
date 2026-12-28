@@ -1,5 +1,6 @@
 package com.miauto.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,5 +64,33 @@ class DisplayResumePolicyTest {
         assertFalse(DisplayResumePolicy.rememberApp(DisplayResumePolicy.MIRROR_APP_ID))
         assertFalse(DisplayResumePolicy.rememberApp(DisplayResumePolicy.SIMPLE_LAUNCHER_APP_ID))
         assertFalse(DisplayResumePolicy.rememberApp(-1))
+    }
+
+    @Test
+    fun staleTerminalCallbackDoesNotReplaceTheActiveApp() {
+        assertEquals(
+            278941260,
+            DisplayResumePolicy.currentAppAfter(
+                currentAppId = 278941260,
+                eventAppId = ProjectionMode.NORMAL_CAST_VIRTUAL_APP_ID,
+                active = false,
+            ),
+        )
+        assertEquals(
+            -1,
+            DisplayResumePolicy.currentAppAfter(
+                currentAppId = 278941260,
+                eventAppId = 278941260,
+                active = false,
+            ),
+        )
+        assertEquals(
+            ProjectionMode.NORMAL_CAST_VIRTUAL_APP_ID,
+            DisplayResumePolicy.currentAppAfter(
+                currentAppId = 278941260,
+                eventAppId = ProjectionMode.NORMAL_CAST_VIRTUAL_APP_ID,
+                active = true,
+            ),
+        )
     }
 }

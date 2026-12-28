@@ -21,5 +21,7 @@ internal object FusionListPolicy {
         mode: Int,
         fullscreenListOpen: Boolean,
         hasApp: Boolean,
-    ): Boolean = mode == ProjectionMode.FULL_APP && (fullscreenListOpen || !hasApp)
+        recoveryActive: Boolean = false,
+    ): Boolean = mode == ProjectionMode.FULL_APP && !recoveryActive &&
+        (fullscreenListOpen || !hasApp)
 }

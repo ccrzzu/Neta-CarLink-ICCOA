@@ -207,6 +207,9 @@ internal class SdkDisplayHost(
     private var lastHealthRebind = 0L
     private var lastBlackRebind = 0L
     private var blackFrameSamples = 0
+    private var displayRecoveryWasActive = false
+    private var displayRecoveryRetries = 0
+    private var lastDisplayRecoveryRetry = 0L
     private val collapseOverlayBarRunnable = Runnable { collapseOverlayBar() }
     private var userRequestedFullscreen = false
     var onUserRequestedFullscreenChanged: ((Boolean) -> Unit)? = null
@@ -410,12 +413,39 @@ internal class SdkDisplayHost(
     fun checkHealth() {
         if (classicTransitionActive) return
         if (!activityForeground && !viewInOverlay && !overlayMinimized) return
-        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return
+        val recoveryActive = bridge.manager.isDisplayRecoveryActive
+        if (recoveryActive != displayRecoveryWasActive) {
+            if (!recoveryActive) {
+                displayRecoveryRetries = 0
+                syncHost()
+            }
+            displayRecoveryWasActive = recoveryActive
+        }
+        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+            retryDetachedDisplayRecovery(recoveryActive)
+            return
+        }
         if (bridge.state.value.phase ==
             com.andrerinas.openheadunit.connection.IcocaLinkState.Phase.Connected &&
             !bridge.manager.isCasting
         ) {
             scheduleRebind("not-casting", 0L)
+        }
+    }
+
+    private fun retryDetachedDisplayRecovery(recoveryActive: Boolean) {
+        if (!recoveryActive || !bridge.manager.isDisplayResumePending) return
+        val now = SystemClock.elapsedRealtime()
+        if (displayRecoveryRetries >= 2 || now - lastDisplayRecoveryRetry < 3000L) return
+        displayRecoveryRetries++
+        lastDisplayRecoveryRetry = now
+        AppLog.i(
+            "ICCOA display recovery retry=$displayRecoveryRetries " +
+                "attached=${view.isAttachedToWindow} size=${view.width}x${view.height}",
+        )
+        syncHost()
+        if (view.isAttachedToWindow && view.width > 0 && view.height > 0) {
+            scheduleRebind("display-resume", 0L)
         }
     }
 
@@ -1106,6 +1136,7 @@ internal class SdkDisplayHost(
             mode = bridge.manager.chosenMode,
             fullscreenListOpen = fusionAppListOpen,
             hasApp = fusionHasApp,
+            recoveryActive = bridge.manager.isDisplayRecoveryActive,
         )
 
     private fun hideFusionListSurface() {
@@ -2202,6 +2233,8 @@ internal class SdkDisplayHost(
         touchGuardGesture = false
         fusionAppListOpen = false
         fusionHasApp = false
+        displayRecoveryWasActive = false
+        displayRecoveryRetries = 0
         overlayMinimized = false
         removeCapsule()
         if (overlayRoot != null) removeOverlay()

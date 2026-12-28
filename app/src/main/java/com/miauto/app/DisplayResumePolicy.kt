@@ -22,6 +22,18 @@ internal object DisplayResumePolicy {
     fun restoreOnBlackFrame(allowAfterBackground: Boolean, reason: String): Boolean =
         reason != "black-frame" || allowAfterBackground
 
+    /**
+     * Keep the app currently shown in the foreground. The phone can deliver a stale
+     * STOPPED/DESTROYED callback with show=true after the next app has already started;
+     * that terminal callback must not replace the active app used for background recovery.
+     */
+    @JvmStatic
+    fun currentAppAfter(currentAppId: Int, eventAppId: Int, active: Boolean): Int = when {
+        active -> eventAppId
+        currentAppId == eventAppId -> -1
+        else -> currentAppId
+    }
+
     /** Keep the last fusion app across a reverse-camera stop; skip virtual cast and mirror ids. */
     @JvmStatic
     fun rememberApp(appId: Int): Boolean =
